@@ -1,0 +1,1 @@
+ALTER TABLE `cricket_deliveries` ADD `counts_as_ball` integer DEFAULT true NOT NULL;
