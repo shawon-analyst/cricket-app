@@ -92,8 +92,9 @@ npm run tauri android dev
 npm run tauri android build
 ```
 
-See [docs/ANDROID.md](./docs/ANDROID.md) for the full prerequisite list and device
-testing steps.
+See [docs/WINDOWS.md](./docs/WINDOWS.md) for the desktop prerequisite list and
+device testing steps, and [docs/ANDROID.md](./docs/ANDROID.md) for the full
+Android setup.
 
 > The repository's CI-style checks (`typecheck`, `lint`, unit tests, Playwright)
 > run without Rust. Native installers must be produced on a machine with the
