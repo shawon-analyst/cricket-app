@@ -83,6 +83,8 @@ match permissions and audit logs. Migrations live in `drizzle/` and are additive
 npm run db:generate   # generate SQL from schema changes
 npm run db:migrate    # apply migrations to the configured database
 npm run db:inspect    # list tables and row counts
+npm run db:clear      # dry run: show rows that would be deleted
+npm run db:clear -- --yes   # delete every row, keep schema and migrations
 ```
 
 Matches snapshot team and player details, so later edits to a team or player do

@@ -13,7 +13,8 @@
     "test:e2e": "next build && playwright test",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/migrate.ts",
-    "db:inspect": "tsx scripts/inspect-db.ts"
+    "db:inspect": "tsx scripts/inspect-db.ts",
+    "db:clear": "tsx scripts/clear-data.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.10",
