@@ -1,6 +1,8 @@
 import { createClient, type Client } from "@libsql/client";
 import { drizzle, type LibSQLDatabase } from "drizzle-orm/libsql";
 import * as schema from "./schema";
+import { describeDatabaseTarget, getDatabaseConfig } from "./config";
+import { createResilientClient, createResilientFetch } from "./retry";
 
 type Database = LibSQLDatabase<typeof schema>;
 
@@ -9,31 +11,17 @@ const globalForDb = globalThis as unknown as {
   __cricketDb?: Database;
 };
 
-function connectionUrl(): string {
-  return (
-    process.env.TURSO_DATABASE_URL ??
-    process.env.DATABASE_URL ??
-    "file:./local.db"
-  );
-}
-
-function isRemote(url: string): boolean {
-  return url.startsWith("libsql://") || url.startsWith("https://") || url.startsWith("wss://");
-}
-
 function build(): { client: Client; db: Database } {
-  const url = connectionUrl();
-  const authToken = isRemote(url) ? process.env.TURSO_AUTH_TOKEN : undefined;
-  if (isRemote(url) && !authToken) {
-    throw new Error(
-      "TURSO_AUTH_TOKEN is required when TURSO_DATABASE_URL points at a remote libSQL database.",
-    );
-  }
-  const client = createClient({
-    url,
-    authToken,
+  const config = getDatabaseConfig();
+  const raw = createClient({
+    url: config.url,
+    authToken: config.authToken,
     intMode: "number",
+    // The custom fetch is what lets the remote transport retry a dropped
+    // connection before the request reaches Turso.
+    ...(config.mode === "turso" ? { fetch: createResilientFetch() } : {}),
   });
+  const client = config.mode === "turso" ? createResilientClient(raw) : raw;
   const db = drizzle(client, { schema });
   return { client, db };
 }
@@ -67,7 +55,17 @@ export const client = new Proxy({} as Client, {
 }) as Client;
 
 export function databaseUrlIsRemote(): boolean {
-  return isRemote(connectionUrl());
+  return getDatabaseConfig().mode === "turso";
+}
+
+/** Human-readable target that never includes the auth token. */
+export function databaseTarget(): string {
+  return describeDatabaseTarget();
+}
+
+/** Lightweight health probe used by diagnostics and verification scripts. */
+export async function pingDatabase(): Promise<void> {
+  await client.execute("select 1");
 }
 
 export { schema };

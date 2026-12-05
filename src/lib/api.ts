@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
+import { isDatabaseConnectivityError } from "@/lib/db/errors";
 
 export class ApiError extends Error {
   status: number;
@@ -31,6 +32,17 @@ export async function handleRoute(
         console.warn("[api]", error.status, error.message, error.details ?? "");
       }
       return fail(error.status, error.message, error.details);
+    }
+    if (isDatabaseConnectivityError(error)) {
+      // Never report an outage as an authentication failure or a validation
+      // problem. Clients can retry this status safely.
+      console.error("[api] database unavailable", error);
+      const response = fail(
+        503,
+        "The database is temporarily unreachable. Please retry in a moment.",
+      );
+      response.headers.set("Retry-After", "5");
+      return response;
     }
     if (error instanceof ZodError) {
       return fail(422, "Validation failed", error.issues);

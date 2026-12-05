@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Activity, ArrowLeft, CheckCircle2, ShieldCheck } from "lucide-react";
 import { RegisterForm } from "@/components/auth/register-form";
-import { getCurrentUser } from "@/lib/auth/session";
+import { getCurrentUserForPage } from "@/lib/auth/session";
 
 export const metadata: Metadata = { title: "Create account" };
 
@@ -14,7 +14,7 @@ const benefits = [
 ];
 
 export default async function RegisterPage() {
-  const user = await getCurrentUser();
+  const user = await getCurrentUserForPage();
   if (user) redirect("/dashboard");
 
   return (

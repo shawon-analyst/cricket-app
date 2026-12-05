@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Activity, BarChart3, Radio, ShieldCheck, Zap } from "lucide-react";
 import { LoginForm } from "@/components/auth/login-form";
-import { getCurrentUser } from "@/lib/auth/session";
+import { getCurrentUserForPage } from "@/lib/auth/session";
 
 export const metadata: Metadata = { title: "Sign in" };
 
@@ -25,7 +25,7 @@ const features = [
 ];
 
 export default async function LoginPage() {
-  const user = await getCurrentUser();
+  const user = await getCurrentUserForPage();
   if (user) redirect("/dashboard");
 
   return (

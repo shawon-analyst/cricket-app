@@ -1,19 +1,19 @@
 import { defineConfig } from "drizzle-kit";
 import { config } from "dotenv";
+import { resolveDatabaseConfig } from "./src/lib/db/config";
 
 config({ path: ".env.local" });
 config();
+
+const database = resolveDatabaseConfig();
 
 export default defineConfig({
   schema: "./src/lib/db/schema.ts",
   out: "./drizzle",
   dialect: "turso",
   dbCredentials: {
-    url:
-      process.env.TURSO_DATABASE_URL ??
-      process.env.DATABASE_URL ??
-      "file:./local.db",
-    authToken: process.env.TURSO_AUTH_TOKEN,
+    url: database.url,
+    authToken: database.authToken,
   },
   strict: true,
   verbose: true,

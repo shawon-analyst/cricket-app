@@ -39,22 +39,37 @@ shadcn-style Radix components, Drizzle ORM and libSQL/Turso.
 
 ```bash
 npm install
-cp .env.example .env.local   # then fill in the values
+cp .env.example .env.local   # uncomment one database mode and fill in the values
 npm run db:migrate
 npm run dev
 ```
 
-Open <http://localhost:3000>, create an account, and start a match.
+Open <http://localhost:3000>, create an account, and start a match. For a
+throwaway local database, uncomment `DATABASE_URL=file:./local.db`; for Turso,
+uncomment `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`.
 
 ### Environment
 
+The database runs in one explicit mode:
+
+| Mode | Variables | Notes |
+| --- | --- | --- |
+| Turso (production) | `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | Both are required. A configured Turso URL takes precedence over `DATABASE_URL`. |
+| Local (development) | `DATABASE_URL=file:./local.db` | Explicit only. Leave the `TURSO_*` variables unset. |
+
 | Variable | Purpose |
 | --- | --- |
-| `TURSO_DATABASE_URL` | Remote libSQL URL. Preferred when set. |
-| `TURSO_AUTH_TOKEN` | Token for the remote database. Required for `libsql://` URLs. |
-| `DATABASE_URL` | Local fallback, e.g. `file:./local.db`. Used only when `TURSO_DATABASE_URL` is unset. |
+| `TURSO_DATABASE_URL` | Remote libSQL URL (`libsql://`, `https://` or `wss://`). |
+| `TURSO_AUTH_TOKEN` | Token for the remote database. Required in Turso mode. |
+| `DATABASE_URL` | Local `file:` database. Ignored when Turso mode is configured. |
 | `AUTH_SECRET` | Long random secret used by the auth layer. |
 | `NEXT_PUBLIC_APP_URL` | Public origin, used for links and origin checks. |
+
+There is no implicit `local.db` fallback. If Turso is unreachable the app shows
+a connectivity screen, keeps the session cookie and retries safe connections;
+it never switches databases or reports an outage as a signed-out user. The
+libSQL transport retries pre-connection failures with bounded exponential
+backoff and reconnects the shared client after a dropped connection.
 
 Never commit `.env.local`. The repository ships `.env.example` only.
 

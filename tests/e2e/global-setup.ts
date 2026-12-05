@@ -13,7 +13,8 @@ export default function globalSetup() {
     stdio: "inherit",
     env: {
       ...process.env,
-      TURSO_DATABASE_URL: "file:./e2e.db",
+      DATABASE_URL: "file:./e2e.db",
+      TURSO_DATABASE_URL: "",
       TURSO_AUTH_TOKEN: "",
     },
   });

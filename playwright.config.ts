@@ -22,7 +22,10 @@ export default defineConfig({
     reuseExistingServer: false,
     timeout: 240_000,
     env: {
-      TURSO_DATABASE_URL: "file:./e2e.db",
+      // Explicit local mode: clear the Turso variables so `.env.local` cannot
+      // leak the production database into an end-to-end run.
+      DATABASE_URL: "file:./e2e.db",
+      TURSO_DATABASE_URL: "",
       TURSO_AUTH_TOKEN: "",
       NEXT_PUBLIC_APP_URL: BASE_URL,
     },
