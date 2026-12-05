@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { assertSameOrigin, handleRoute, ok, readJson } from "@/lib/api";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
-import { verifyPassword } from "@/lib/auth/password";
+import { hashPassword, needsRehash, verifyPassword } from "@/lib/auth/password";
 import { createSession } from "@/lib/auth/session";
 import { loginSchema } from "@/lib/validations/schemas";
 import { ApiError } from "@/lib/api";
@@ -46,11 +46,28 @@ export async function POST(request: Request) {
       .where(eq(users.email, body.email.toLowerCase()))
       .limit(1);
     const user = rows[0];
-    if (!user || !user.isActive || !verifyPassword(body.password, user.passwordHash)) {
+    if (
+      !user ||
+      !user.isActive ||
+      !(await verifyPassword(body.password, user.passwordHash))
+    ) {
       recordFailure(key);
       throw new ApiError(401, "Invalid email or password.");
     }
     attempts.delete(key);
+
+    // Transparently upgrade hashes from the previous server build.
+    if (needsRehash(user.passwordHash)) {
+      try {
+        await db
+          .update(users)
+          .set({ passwordHash: await hashPassword(body.password) })
+          .where(eq(users.id, user.id));
+      } catch {
+        // The sign-in still succeeds; the next login can retry the upgrade.
+      }
+    }
+
     await createSession(user.id);
     return ok({
       user: {

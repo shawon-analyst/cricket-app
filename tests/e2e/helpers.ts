@@ -16,6 +16,48 @@ export async function registerViaUi(page: Page, name: string, email: string) {
   await page.waitForURL("**/dashboard");
 }
 
+/**
+ * API calls run inside the page. The previous build had HTTP route handlers;
+ * the native build dispatches `/api/*` to an in-process router, so the test
+ * must use the same fetch the components do.
+ */
+export async function apiGet<T = unknown>(
+  page: Page,
+  path: string,
+): Promise<{ status: number; body: T }> {
+  return page.evaluate(async (target) => {
+    const response = await fetch(target, { cache: "no-store" });
+    const text = await response.text();
+    return {
+      status: response.status,
+      body: text ? (JSON.parse(text) as unknown) : null,
+    };
+  }, path) as Promise<{ status: number; body: T }>;
+}
+
+export async function apiPost<T = unknown>(
+  page: Page,
+  path: string,
+  data: unknown,
+): Promise<{ status: number; body: T }> {
+  return page.evaluate(
+    async ({ target, payload }) => {
+      const response = await fetch(target, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+        cache: "no-store",
+      });
+      const text = await response.text();
+      return {
+        status: response.status,
+        body: text ? (JSON.parse(text) as unknown) : null,
+      };
+    },
+    { target: path, payload: data },
+  ) as Promise<{ status: number; body: T }>;
+}
+
 async function fillSide(
   page: Page,
   side: "Team A" | "Team B",

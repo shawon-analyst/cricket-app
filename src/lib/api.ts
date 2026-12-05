@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { isDatabaseConnectivityError } from "@/lib/db/errors";
 
@@ -14,11 +13,11 @@ export class ApiError extends Error {
 }
 
 export function ok<T>(data: T, status = 200) {
-  return NextResponse.json(data, { status });
+  return Response.json(data, { status });
 }
 
 export function fail(status: number, message: string, details?: unknown) {
-  return NextResponse.json({ error: message, details }, { status });
+  return Response.json({ error: message, details }, { status });
 }
 
 export async function handleRoute(
@@ -56,30 +55,35 @@ export async function handleRoute(
         return fail(409, "That change would break a reference to existing match data.");
       }
       console.error("[api]", error);
-      return fail(500, process.env.NODE_ENV === "development" ? message : "Unexpected server error");
+      return fail(500, message || "Unexpected local error");
     }
     console.error("[api]", error);
-    return fail(500, "Unexpected server error");
+    return fail(500, "Unexpected local error");
   }
 }
 
 /**
- * Reject cross-site state changes. SameSite=Lax already blocks most CSRF, and
- * this adds an Origin check when a browser supplies one.
+ * Reject cross-origin state changes. The local router only ever serves the
+ * application's own origin, but this keeps a defensive check in place for the
+ * browser preview.
  */
 export function assertSameOrigin(request: Request): void {
   const origin = request.headers.get("origin");
   if (!origin) return;
-  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
-  if (!host) return;
+  let originHost: string;
   try {
-    const originHost = new URL(origin).host;
-    if (originHost !== host) {
-      throw new ApiError(403, "Cross-origin request rejected.");
-    }
-  } catch (error) {
-    if (error instanceof ApiError) throw error;
+    originHost = new URL(origin).host;
+  } catch {
     throw new ApiError(403, "Invalid origin.");
+  }
+  let requestHost: string;
+  try {
+    requestHost = new URL(request.url).host;
+  } catch {
+    return;
+  }
+  if (originHost !== requestHost) {
+    throw new ApiError(403, "Cross-origin request rejected.");
   }
 }
 

@@ -1,7 +1,8 @@
-import type { LibSQLDatabase } from "drizzle-orm/libsql";
-import type { schema } from "@/lib/db";
+import type { SqliteRemoteDatabase } from "drizzle-orm/sqlite-proxy";
 
-export type Database = LibSQLDatabase<typeof schema>;
+import type { schema } from "@/lib/db/schema";
+
+export type Database = SqliteRemoteDatabase<typeof schema>;
 export type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 export type Executor = Database | Tx;
 

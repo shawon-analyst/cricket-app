@@ -492,7 +492,7 @@ export function computeInnings(input: InningsInput): InningsComputation {
    *   selection that obeys the consecutive-over and quota rules.
    */
   const persistedBowlerId = input.bowlerId ?? null;
-  let bowlerId: string | null = null;
+  let bowlerId: string | null;
   let awaitingNextBowler = false;
 
   if (isComplete) {

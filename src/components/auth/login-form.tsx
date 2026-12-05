@@ -122,8 +122,7 @@ export function LoginForm() {
         </Link>
       </p>
       <p className="text-center text-[11px] leading-relaxed text-[var(--muted)]">
-        Sessions are protected by an HTTP-only cookie. Scoring actions are audited per
-        match.
+        Sessions stay on this device. Scoring actions are audited per match.
       </p>
     </form>
   );

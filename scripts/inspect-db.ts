@@ -1,39 +1,37 @@
-import { config } from "dotenv";
+/**
+ * Inspect the local SQLite file used by the browser preview or a Tauri build.
+ *
+ * Usage: npx tsx scripts/inspect-db.ts [path]
+ */
+import { DatabaseSync } from "node:sqlite";
 
-config({ path: ".env.local" });
-config();
+const configured = process.argv[2] ?? process.env.CREASE_WEB_DB ?? "./crease-web.db";
+const path = configured.startsWith("file:") ? configured.slice("file:".length) : configured;
 
-async function main() {
-  const { client, databaseTarget } = await import("../src/lib/db");
+const db = new DatabaseSync(path, { readOnly: true });
+const tables = db
+  .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+  .all() as { name: string }[];
 
-  try {
-    const existing = await client.execute(
-      "select name from sqlite_master where type = 'table' order by name",
-    );
-    console.log(`Database: ${databaseTarget()}`);
-    console.log(`Existing tables (${existing.rows.length}):`);
-    for (const row of existing.rows) {
-      console.log(`  - ${String(row.name)}`);
-    }
-
-    const cricketTables = existing.rows.filter((row) =>
-      String(row.name).startsWith("cricket_"),
-    );
-    console.log(`\nCricket tables (${cricketTables.length}):`);
-    for (const row of cricketTables) {
-      const count = await client.execute(
-        `select count(*) as count from "${String(row.name)}"`,
-      );
-      console.log(
-        `  - ${String(row.name)}: ${String(count.rows[0]?.count ?? 0)} rows`,
-      );
-    }
-  } finally {
-    client.close();
-  }
+console.log(`Database: ${path}`);
+console.log(`Tables (${tables.length}):`);
+for (const table of tables) {
+  const count = db
+    .prepare(`SELECT count(*) AS count FROM "${table.name.replace(/"/g, '""')}"`)
+    .get() as { count: number };
+  console.log(`  - ${table.name}: ${count.count} rows`);
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+const cricket = tables.filter((table) => table.name.startsWith("cricket_"));
+console.log(`\nCricket tables (${cricket.length}).`);
+
+for (const table of ["cricket_users", "cricket_matches", "cricket_deliveries"]) {
+  if (!tables.some((entry) => entry.name === table)) continue;
+  const rows = db
+    .prepare(`SELECT * FROM "${table}" LIMIT 5`)
+    .all() as Record<string, unknown>[];
+  console.log(`\n${table} (first ${rows.length}):`);
+  for (const row of rows) console.log(row);
+}
+
+db.close();

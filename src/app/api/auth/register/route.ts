@@ -29,7 +29,7 @@ export async function POST(request: Request) {
         .values({
           email,
           name,
-          passwordHash: hashPassword(body.password),
+          passwordHash: await hashPassword(body.password),
           role: "scorer",
         })
         .returning();

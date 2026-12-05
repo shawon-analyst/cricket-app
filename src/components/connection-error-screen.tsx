@@ -11,8 +11,8 @@ export function ConnectionErrorScreen() {
 
   function retry() {
     setRetrying(true);
-    // Re-runs the server component. If the database is back, it redirects to
-    // the workspace; otherwise this screen is rendered again.
+    // Re-reads the local workspace. If the database is responsive again the
+    // router moves on; otherwise this screen is rendered again.
     router.refresh();
     window.setTimeout(() => setRetrying(false), 8_000);
   }
@@ -39,12 +39,11 @@ export function ConnectionErrorScreen() {
             <br />
             is still here.
             <br />
-            <span className="text-[var(--primary)]">We just lost the line.</span>
+            <span className="text-[var(--primary)]">The device is busy.</span>
           </h1>
           <p className="max-w-md text-[15px] leading-relaxed text-[var(--muted)]">
-            Your session, teams, matches and every recorded delivery are safe.
-            We never switch to a local database or discard a session during an
-            outage.
+            Your session, teams, matches and every recorded delivery are safe on
+            this device. Nothing is discarded while the database file is busy.
           </p>
         </div>
 
@@ -83,11 +82,11 @@ export function ConnectionErrorScreen() {
           <div className="space-y-2">
             <p className="eyebrow text-[var(--warning)]">Temporary outage</p>
             <h2 className="text-2xl font-semibold tracking-tight text-white">
-              We can&apos;t reach your workspace right now.
+              We can&apos;t open your workspace right now.
             </h2>
             <p className="text-sm leading-relaxed text-[var(--muted)]">
-              The scoring database did not respond in time. Your session is
-              still active and no match data has been changed.
+              The local database is busy. Your session is still active and no
+              match data has been changed.
             </p>
           </div>
 
@@ -105,8 +104,8 @@ export function ConnectionErrorScreen() {
           <div className="rounded-2xl border border-[var(--border)] bg-white/[0.02] p-4">
             <p className="flex items-start gap-2.5 text-xs leading-relaxed text-[var(--muted)]">
               <ShieldCheck className="mt-0.5 size-4 shrink-0 text-[var(--success)]" />
-              Your sign-in cookie is preserved. If the connection keeps failing,
-              check your network and try again in a moment.
+              Your sign-in is preserved. If the database stays busy, close any
+              other copy of CREASE and try again in a moment.
             </p>
           </div>
         </div>

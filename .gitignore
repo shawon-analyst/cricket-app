@@ -13,12 +13,9 @@
 # testing
 /coverage
 
-# next.js
-/.next/
-/out/
-
 # production
 /build
+/dist/
 
 # misc
 .DS_Store
@@ -35,6 +32,10 @@ yarn-error.log*
 !.env.example
 
 # local database
+/crease-web.db
+/crease-web.db-*
+/preview-smoke.db
+/preview-smoke.db-*
 /local.db
 /local.db-*
 /e2e.db
@@ -42,15 +43,18 @@ yarn-error.log*
 *.db-shm
 *.db-wal
 
+# legacy export artifacts may contain password hashes
+/legacy-turso-export-*.json
+
+# tauri
+/src-tauri/target/
+/src-tauri/gen/schemas/
+
 # playwright
 /test-results/
 /playwright-report/
 /blob-report/
 /playwright/.cache/
 
-# vercel
-.vercel
-
 # typescript
 *.tsbuildinfo
-next-env.d.ts

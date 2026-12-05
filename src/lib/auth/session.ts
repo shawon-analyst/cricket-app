@@ -1,18 +1,13 @@
-import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
-import { and, eq, gt } from "drizzle-orm";
-import { db } from "@/lib/db";
-import {
-  asDatabaseUnavailableError,
-  isDatabaseConnectivityError,
-} from "@/lib/db/errors";
-import { sessions, users } from "@/lib/db/schema";
+import { and, eq, gt, lt } from "drizzle-orm";
+
 import { ApiError } from "@/lib/api";
+import { db } from "@/lib/db";
+import { sessions, users } from "@/lib/db/schema";
 import { createSessionToken, hashToken } from "./password";
 
-export const SESSION_COOKIE = "cricket_session";
-export const CONNECTION_ERROR_PATH = "/connection-error";
-const SESSION_DAYS = 7;
+export const SESSION_TOKEN_KEY = "crease.session.token";
+export const SESSION_EVENT = "crease:session";
+const SESSION_DAYS = 30;
 
 export type SessionUser = {
   id: string;
@@ -21,66 +16,73 @@ export type SessionUser = {
   role: "admin" | "scorer";
 };
 
+function storage(): Storage | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+export function getSessionToken(): string | null {
+  return storage()?.getItem(SESSION_TOKEN_KEY) ?? null;
+}
+
+function setSessionToken(token: string | null): void {
+  const store = storage();
+  if (!store) return;
+  if (token) store.setItem(SESSION_TOKEN_KEY, token);
+  else store.removeItem(SESSION_TOKEN_KEY);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(SESSION_EVENT));
+  }
+}
+
 export async function createSession(userId: string): Promise<void> {
-  const { token, tokenHash } = createSessionToken();
+  const { token, tokenHash } = await createSessionToken();
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000);
   await db.insert(sessions).values({ userId, tokenHash, expiresAt });
-  const store = await cookies();
-  store.set(SESSION_COOKIE, token, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    path: "/",
-    expires: expiresAt,
-  });
+  setSessionToken(token);
+
+  // Housekeeping: expired rows are useless and cheap to remove now.
+  await db.delete(sessions).where(lt(sessions.expiresAt, new Date()));
 }
 
 export async function destroySession(): Promise<void> {
-  const store = await cookies();
-  const token = store.get(SESSION_COOKIE)?.value;
+  const token = getSessionToken();
   if (token) {
     try {
-      await db.delete(sessions).where(eq(sessions.tokenHash, hashToken(token)));
-    } catch (error) {
-      // An explicit sign-out should still clear the browser cookie during an
-      // outage. The database row is left untouched and can expire normally.
-      if (!isDatabaseConnectivityError(error)) throw error;
+      await db.delete(sessions).where(eq(sessions.tokenHash, await hashToken(token)));
+    } catch {
+      // Signing out must always clear the local token, even if the database is
+      // momentarily busy. The row expires on its own.
     }
   }
-  store.delete(SESSION_COOKIE);
+  setSessionToken(null);
 }
 
 export async function getCurrentUser(): Promise<SessionUser | null> {
-  const store = await cookies();
-  const token = store.get(SESSION_COOKIE)?.value;
+  const token = getSessionToken();
   if (!token) return null;
 
-  let rows;
-  try {
-    rows = await db
-      .select({
-        id: users.id,
-        email: users.email,
-        name: users.name,
-        role: users.role,
-        isActive: users.isActive,
-      })
-      .from(sessions)
-      .innerJoin(users, eq(sessions.userId, users.id))
-      .where(
-        and(
-          eq(sessions.tokenHash, hashToken(token)),
-          gt(sessions.expiresAt, new Date()),
-        ),
-      )
-      .limit(1);
-  } catch (error) {
-    if (isDatabaseConnectivityError(error)) {
-      throw asDatabaseUnavailableError(error);
-    }
-    // A real SQL/auth-layer error is not an outage. Let it surface.
-    throw error;
-  }
+  const rows = await db
+    .select({
+      id: users.id,
+      email: users.email,
+      name: users.name,
+      role: users.role,
+      isActive: users.isActive,
+    })
+    .from(sessions)
+    .innerJoin(users, eq(sessions.userId, users.id))
+    .where(
+      and(
+        eq(sessions.tokenHash, await hashToken(token)),
+        gt(sessions.expiresAt, new Date()),
+      ),
+    )
+    .limit(1);
 
   const user = rows[0];
   if (!user || !user.isActive) return null;
@@ -93,24 +95,17 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
 }
 
 /**
- * Page-safe session lookup. A database outage sends the browser to the
- * connectivity screen instead of being mistaken for a signed-out user. The
- * session cookie is never cleared here.
+ * Page-safe lookup. There is no server redirect in a local application: the
+ * router decides where to send the user, so a missing session simply returns
+ * null.
  */
 export async function getCurrentUserForPage(): Promise<SessionUser | null> {
-  try {
-    return await getCurrentUser();
-  } catch (error) {
-    if (isDatabaseConnectivityError(error)) {
-      redirect(CONNECTION_ERROR_PATH);
-    }
-    throw error;
-  }
+  return getCurrentUser();
 }
 
 export async function requirePageUser(): Promise<SessionUser> {
-  const user = await getCurrentUserForPage();
-  if (!user) redirect("/login");
+  const user = await getCurrentUser();
+  if (!user) throw new ApiError(401, "Sign in to continue.");
   return user;
 }
 

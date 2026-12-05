@@ -1,21 +1,17 @@
-import { execSync } from "node:child_process";
 import { rmSync } from "node:fs";
+import path from "node:path";
 
 /**
- * Every run starts from a clean local libSQL file, so end-to-end tests never
- * touch the configured Turso database and never inherit stale accounts.
+ * Every run starts from a clean local SQLite file. The preview server creates
+ * and migrates the schema on first use, so only stale files need removing.
  */
 export default function globalSetup() {
-  for (const file of ["e2e.db", "e2e.db-wal", "e2e.db-shm"]) {
-    rmSync(file, { force: true });
+  const configured = process.env.CREASE_WEB_DB ?? "./e2e.db";
+  const file = configured.startsWith("file:")
+    ? configured.slice("file:".length)
+    : configured;
+  const resolved = path.resolve(file);
+  for (const suffix of ["", "-wal", "-shm"]) {
+    rmSync(`${resolved}${suffix}`, { force: true });
   }
-  execSync("npx tsx scripts/migrate.ts", {
-    stdio: "inherit",
-    env: {
-      ...process.env,
-      DATABASE_URL: "file:./e2e.db",
-      TURSO_DATABASE_URL: "",
-      TURSO_AUTH_TOKEN: "",
-    },
-  });
 }

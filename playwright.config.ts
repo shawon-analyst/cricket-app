@@ -17,17 +17,14 @@ export default defineConfig({
     screenshot: "only-on-failure",
   },
   webServer: {
-    command: `npm run start -- -p ${PORT}`,
+    command: `npm run preview`,
     url: `${BASE_URL}/login`,
     reuseExistingServer: false,
     timeout: 240_000,
     env: {
-      // Explicit local mode: clear the Turso variables so `.env.local` cannot
-      // leak the production database into an end-to-end run.
-      DATABASE_URL: "file:./e2e.db",
-      TURSO_DATABASE_URL: "",
-      TURSO_AUTH_TOKEN: "",
-      NEXT_PUBLIC_APP_URL: BASE_URL,
+      // The preview server owns a local SQLite file; no remote database is
+      // configured and no request leaves the machine.
+      CREASE_WEB_DB: "./e2e.db",
     },
   },
   projects: [

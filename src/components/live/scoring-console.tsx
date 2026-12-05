@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import {
   ArrowRightLeft,
@@ -56,6 +57,7 @@ import {
   type WicketType,
 } from "@/cricket-engine";
 import { apiFetch, errorMessage } from "@/lib/client-api";
+import { backupAfterMatch } from "@/lib/native/backup";
 import { cn, formatDateTime, oversText, randomKey, titleCase } from "@/lib/utils";
 import type { InningsStateDTO, MatchState } from "@/services/match-state";
 import type { DeliveryRow, MatchPlayerRow } from "@/lib/db/types";
@@ -1267,6 +1269,15 @@ function OverStat({ label, value }: { label: string; value: string }) {
   );
 }
 
+function initials(name: string): string {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("");
+}
+
 function OverCompletePanel({
   state,
   current,
@@ -1299,6 +1310,9 @@ function OverCompletePanel({
     (line) => line.playerId === previousBowlerId,
   );
   const previousBowlerName = playerName(state.players, previousBowlerId);
+  const battingTeam = state.teams.find(
+    (team) => team.teamId === current.battingTeamId,
+  );
   const bowlingTeam = state.teams.find(
     (team) => team.teamId === current.bowlingTeamId,
   );
@@ -1307,154 +1321,232 @@ function OverCompletePanel({
   const awaitingBowler = computation.awaitingNextBowler;
   const selectedBowlerId = computation.bowlerId;
   const selectedBowlerName = playerName(state.players, selectedBowlerId);
+  const overBalls = computation.scoredDeliveries.filter(
+    (delivery) => delivery.overNumber === overNumber,
+  );
+  const canStart = canWrite && !busy && !awaitingBowler && Boolean(selectedBowlerId);
 
-  return (
-    <div className="surface overflow-hidden rounded-2xl border-[var(--info)]/30">
-      <div className="border-b border-[var(--border)] bg-[linear-gradient(120deg,rgba(56,189,248,0.12),rgba(11,17,28,0.4))] p-4 sm:p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <p className="eyebrow text-[var(--info)]">
-              Over {overNumber} completed
-            </p>
-            <p className="mt-1 text-xl font-semibold tracking-tight text-white sm:text-2xl">
-              OVER COMPLETED
-            </p>
-            <p className="mt-1 text-[11px] leading-relaxed text-[var(--muted)]">
-              {lastOver
-                ? `${lastOver.runs} run${lastOver.runs === 1 ? "" : "s"}, ${lastOver.wickets} wicket${lastOver.wickets === 1 ? "" : "s"} · ${previousBowlerName} bowled`
-                : "The over is complete."}
-            </p>
-          </div>
-          <Badge variant="info">Next: over {nextOverNumber}</Badge>
-        </div>
-
-        <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <OverStat label="Over runs" value={String(lastOver?.runs ?? 0)} />
-          <OverStat label="Wickets" value={String(lastOver?.wickets ?? 0)} />
-          <OverStat label="Previous bowler" value={previousBowlerName} />
-          <OverStat
-            label="Figures"
-            value={`${oversText(previousBowler?.legalBalls ?? 0, ballsPerOver)}-${previousBowler?.maidens ?? 0}-${previousBowler?.runs ?? 0}-${previousBowler?.wickets ?? 0}`}
-          />
-        </div>
-
-        <div className="mt-2 grid gap-2 sm:grid-cols-2">
-          <OverStat
-            label="On strike"
-            value={playerName(state.players, computation.strikerId)}
-          />
-          <OverStat
-            label="Non-striker"
-            value={playerName(state.players, computation.nonStrikerId)}
-          />
-        </div>
-      </div>
-
-      <div className="p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <p className="eyebrow text-[var(--info)]">Select next bowler</p>
-            <p className="mt-1 text-[11px] leading-relaxed text-[var(--muted)]">
-              Tap a bowler from {bowlingTeam?.name ?? "the fielding side"} to bowl
-              over {nextOverNumber}.
-            </p>
-          </div>
-          {selectedBowlerId && !awaitingBowler ? (
-            <Badge variant="success">{selectedBowlerName} selected</Badge>
-          ) : null}
-        </div>
-
-        <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          {bowlingXi.map((bowler) => {
-            const line = computation.bowling.find(
-              (entry) => entry.playerId === bowler.playerId,
-            );
-            const isPrevious = bowler.playerId === previousBowlerId;
-            const quotaReached =
-              rules.maxOversPerBowler !== null &&
-              (line?.legalBalls ?? 0) >=
-                rules.maxOversPerBowler * ballsPerOver;
-            const consecutiveBlocked =
-              isPrevious && !rules.allowConsecutiveOvers;
-            const selected = selectedBowlerId === bowler.playerId;
-            const disabled =
-              !canWrite ||
-              busy ||
-              (!selected && (consecutiveBlocked || quotaReached));
-
-            return (
-              <button
-                key={bowler.playerId}
-                type="button"
-                disabled={disabled}
-                onClick={() => {
-                  if (selected) return;
-                  void request("/players", {
-                    body: { bowlerId: bowler.playerId },
-                    success: `${bowler.name} will bowl over ${nextOverNumber}.`,
-                  });
-                }}
-                className={cn(
-                  "flex min-h-[76px] w-full flex-col items-start justify-center rounded-2xl border px-3.5 py-3 text-left transition",
-                  selected
-                    ? "border-[var(--primary)]/50 bg-[var(--primary)]/[0.1]"
-                    : "border-[var(--border)] bg-white/[0.02] hover:border-[var(--border-strong)] hover:bg-white/[0.04]",
-                  disabled && "cursor-not-allowed opacity-45",
-                )}
+  const overlay = (
+    <div
+      className="fixed inset-0 z-[70] flex items-end justify-center bg-black/75 backdrop-blur-sm sm:items-center sm:p-4"
+      role="presentation"
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="over-complete-title"
+        className="surface max-h-[100dvh] w-full max-w-2xl overflow-y-auto overscroll-contain rounded-t-3xl border-[var(--info)]/30 shadow-2xl sm:max-h-[92vh] sm:rounded-3xl"
+      >
+        <div className="sticky top-0 z-10 border-b border-[var(--border)] bg-[linear-gradient(120deg,rgba(56,189,248,0.16),rgba(11,17,28,0.96))] p-4 backdrop-blur sm:p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="eyebrow text-[var(--info)]">
+                Over {overNumber} complete · Innings {current.inningsNumber}
+              </p>
+              <p
+                id="over-complete-title"
+                className="mt-1 text-xl font-semibold tracking-tight text-white sm:text-2xl"
               >
-                <span className="flex w-full items-center justify-between gap-2">
-                  <span className="truncate text-sm font-semibold text-white">
-                    {bowler.name}
+                OVER COMPLETED
+              </p>
+              <p className="mt-1 text-[11px] leading-relaxed text-[var(--muted)]">
+                {battingTeam?.shortName ?? "Batting side"} batting ·{" "}
+                {bowlingTeam?.name ?? "Bowling side"} bowling
+              </p>
+            </div>
+            <Badge variant="info">Next: over {nextOverNumber}</Badge>
+          </div>
+
+          <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <OverStat label="Over runs" value={String(lastOver?.runs ?? 0)} />
+            <OverStat label="Wickets" value={String(lastOver?.wickets ?? 0)} />
+            <OverStat label="Previous bowler" value={previousBowlerName} />
+            <OverStat
+              label="Figures"
+              value={`${oversText(previousBowler?.legalBalls ?? 0, ballsPerOver)}-${previousBowler?.maidens ?? 0}-${previousBowler?.runs ?? 0}-${previousBowler?.wickets ?? 0}`}
+            />
+          </div>
+
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            <OverStat
+              label="On strike"
+              value={playerName(state.players, computation.strikerId)}
+            />
+            <OverStat
+              label="Non-striker"
+              value={playerName(state.players, computation.nonStrikerId)}
+            />
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            <span className="eyebrow mr-1">This over</span>
+            {overBalls.length === 0 ? (
+              <span className="rounded-md border border-dashed border-white/10 px-2 py-1 text-[10px] text-[var(--muted)]">
+                No balls recorded
+              </span>
+            ) : (
+              overBalls.map((delivery) => {
+                const chip = deliveryChip(delivery);
+                return (
+                  <span
+                    key={delivery.delivery.sequence}
+                    title={`Ball ${delivery.ballInOver}`}
+                    className={cn(
+                      "num flex h-7 min-w-7 items-center justify-center rounded-md border px-1.5 text-[10px] font-bold",
+                      chip.tone,
+                    )}
+                  >
+                    {chip.label}
                   </span>
-                  {selected ? (
-                    <Badge variant="success">Selected</Badge>
-                  ) : isPrevious ? (
-                    <Badge variant="outline">Last over</Badge>
-                  ) : quotaReached ? (
-                    <Badge variant="warning">Quota</Badge>
-                  ) : null}
-                </span>
-                <span className="num mt-1.5 block text-[10px] text-[var(--muted)]">
-                  {oversText(line?.legalBalls ?? 0, ballsPerOver)}-
-                  {line?.maidens ?? 0}-{line?.runs ?? 0}-{line?.wickets ?? 0} ·
-                  Econ {(line?.economy ?? 0).toFixed(2)}
-                </span>
-                {consecutiveBlocked ? (
-                  <span className="mt-1 block text-[10px] text-[var(--warning)]">
-                    Cannot bowl consecutive overs
-                  </span>
-                ) : null}
-              </button>
-            );
-          })}
+                );
+              })
+            )}
+          </div>
         </div>
 
-        {!canWrite ? (
-          <p className="mt-4 rounded-xl border border-[var(--border)] bg-white/[0.02] p-3 text-[11px] text-[var(--muted)]">
-            You have read-only access. A scorer must select the next bowler.
-          </p>
-        ) : !awaitingBowler && selectedBowlerId ? (
-          <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-[11px] leading-relaxed text-[var(--muted)]">
-              {selectedBowlerName} is ready. Start the over when the field is set.
-            </p>
-            <Button
-              onClick={onStartNextOver}
-              disabled={busy}
-              size="lg"
-              className="w-full sm:w-auto"
-            >
-              <Play /> START NEXT OVER
-            </Button>
+        <div className="p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="eyebrow text-[var(--info)]">Select next bowler</p>
+              <p className="mt-1 text-[11px] leading-relaxed text-[var(--muted)]">
+                Tap a bowler from {bowlingTeam?.name ?? "the fielding side"} to bowl
+                over {nextOverNumber}.
+              </p>
+            </div>
+            {selectedBowlerId && !awaitingBowler ? (
+              <Badge variant="success">{selectedBowlerName} selected</Badge>
+            ) : null}
           </div>
-        ) : (
-          <p className="mt-4 rounded-xl border border-[var(--warning)]/25 bg-[var(--warning)]/[0.06] p-3 text-[11px] leading-relaxed text-[var(--warning)]">
-            Select a bowler to unlock the first ball of over {nextOverNumber}.
-          </p>
-        )}
+
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            {bowlingXi.map((bowler) => {
+              const line = computation.bowling.find(
+                (entry) => entry.playerId === bowler.playerId,
+              );
+              const isPrevious = bowler.playerId === previousBowlerId;
+              const quotaReached =
+                rules.maxOversPerBowler !== null &&
+                (line?.legalBalls ?? 0) >=
+                  rules.maxOversPerBowler * ballsPerOver;
+              const consecutiveBlocked =
+                isPrevious && !rules.allowConsecutiveOvers;
+              const selected = selectedBowlerId === bowler.playerId;
+              const disabled =
+                !canWrite ||
+                busy ||
+                (!selected && (consecutiveBlocked || quotaReached));
+
+              return (
+                <button
+                  key={bowler.playerId}
+                  type="button"
+                  aria-pressed={selected}
+                  disabled={disabled}
+                  onClick={() => {
+                    if (selected) return;
+                    void request("/players", {
+                      body: { bowlerId: bowler.playerId },
+                      success: `${bowler.name} will bowl over ${nextOverNumber}.`,
+                    });
+                  }}
+                  className={cn(
+                    "flex min-h-[84px] w-full items-center gap-3 rounded-2xl border px-3.5 py-3 text-left transition",
+                    selected
+                      ? "border-[var(--primary)]/60 bg-[var(--primary)]/[0.12] shadow-[0_0_0_1px_rgba(200,255,77,0.15)]"
+                      : "border-[var(--border)] bg-white/[0.02] hover:border-[var(--border-strong)] hover:bg-white/[0.04]",
+                    disabled && "cursor-not-allowed opacity-45",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "flex size-10 shrink-0 items-center justify-center rounded-full border text-[11px] font-bold",
+                      selected
+                        ? "border-[var(--primary)]/40 bg-[var(--primary)]/15 text-[var(--primary)]"
+                        : "border-white/10 bg-white/[0.05] text-[#c6d3e6]",
+                    )}
+                    aria-hidden
+                  >
+                    {initials(bowler.name)}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="truncate text-sm font-semibold text-white">
+                        {bowler.name}
+                      </span>
+                      {selected ? (
+                        <Badge variant="success">Selected</Badge>
+                      ) : isPrevious ? (
+                        <Badge variant="outline">Last over</Badge>
+                      ) : quotaReached ? (
+                        <Badge variant="warning">Quota</Badge>
+                      ) : null}
+                    </span>
+                    <span className="num mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-[var(--muted)]">
+                      <span>
+                        Overs{" "}
+                        <span className="text-[#c6d3e6]">
+                          {oversText(line?.legalBalls ?? 0, ballsPerOver)}
+                        </span>
+                      </span>
+                      <span>
+                        Runs <span className="text-[#c6d3e6]">{line?.runs ?? 0}</span>
+                      </span>
+                      <span>
+                        Wkts <span className="text-[#c6d3e6]">{line?.wickets ?? 0}</span>
+                      </span>
+                      <span>
+                        Econ{" "}
+                        <span className="text-[#c6d3e6]">
+                          {(line?.economy ?? 0).toFixed(2)}
+                        </span>
+                      </span>
+                    </span>
+                    {consecutiveBlocked ? (
+                      <span className="mt-1 block text-[10px] text-[var(--warning)]">
+                        Cannot bowl consecutive overs
+                      </span>
+                    ) : null}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {!canWrite ? (
+            <p className="mt-4 rounded-xl border border-[var(--border)] bg-white/[0.02] p-3 text-[11px] text-[var(--muted)]">
+              You have read-only access. A scorer must select the next bowler.
+            </p>
+          ) : (
+            <div className="mt-4 space-y-3">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-[11px] leading-relaxed text-[var(--muted)]">
+                  {awaitingBowler
+                    ? `Select a bowler to unlock the first ball of over ${nextOverNumber}.`
+                    : `${selectedBowlerName} is ready. Start the over when the field is set.`}
+                </p>
+                <Button
+                  onClick={onStartNextOver}
+                  disabled={!canStart}
+                  size="lg"
+                  className="w-full sm:w-auto"
+                >
+                  <Play /> START NEXT OVER
+                </Button>
+              </div>
+              {awaitingBowler ? (
+                <p className="rounded-xl border border-[var(--warning)]/25 bg-[var(--warning)]/[0.06] p-3 text-[11px] leading-relaxed text-[var(--warning)]">
+                  A new bowler is required before the next over can begin.
+                </p>
+              ) : null}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
+
+  if (typeof document === "undefined") return overlay;
+  return createPortal(overlay, document.body);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1508,6 +1600,12 @@ export function ScoringConsole({
     }, 2000);
     return () => window.clearInterval(timer);
   }, [refresh]);
+
+  React.useEffect(() => {
+    if (state.match.status === "completed") {
+      void backupAfterMatch(state.match.id);
+    }
+  }, [state.match.id, state.match.status]);
 
   const request = React.useCallback<RequestFn>(
     async (path, options) => {
@@ -1610,6 +1708,7 @@ export function ScoringConsole({
       <LiveBoard
         state={state}
         connected={connected}
+        onChangeBowler={() => setPlayersOpen(true)}
         actions={
           <DropdownMenu>
             <DropdownMenuTrigger asChild>

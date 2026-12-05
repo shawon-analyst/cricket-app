@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft, ExternalLink, MapPin, Radio, Trophy } from "lucide-react";
+import { ArrowLeft, ExternalLink, MapPin, Radio, RefreshCw, Trophy } from "lucide-react";
 import { TeamMark } from "@/components/team-mark";
 import { StatusPill } from "@/components/status-pill";
 import { Badge } from "@/components/ui/badge";
@@ -153,16 +153,147 @@ function InningsStrip({
   );
 }
 
+function CricketBall({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 64 64"
+      className={className}
+      role="img"
+      aria-label="Cricket ball"
+    >
+      <defs>
+        <radialGradient id="crease-ball-leather" cx="34%" cy="28%" r="78%">
+          <stop offset="0%" stopColor="#f0696d" />
+          <stop offset="45%" stopColor="#c22730" />
+          <stop offset="100%" stopColor="#711019" />
+        </radialGradient>
+        <radialGradient id="crease-ball-shine" cx="30%" cy="24%" r="52%">
+          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.5" />
+          <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <circle cx="32" cy="32" r="29" fill="#4d0a10" />
+      <circle cx="32" cy="32" r="27.5" fill="url(#crease-ball-leather)" />
+      <circle cx="32" cy="32" r="27.5" fill="url(#crease-ball-shine)" />
+      <path
+        d="M21 5.5C29 17 33 47 43 58.5"
+        fill="none"
+        stroke="#f7e8d2"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+        opacity="0.9"
+      />
+      <path
+        d="M43 5.5C35 17 31 47 21 58.5"
+        fill="none"
+        stroke="#f7e8d2"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+        opacity="0.9"
+      />
+      {[
+        [25.2, 13.5],
+        [27.3, 20.5],
+        [29.6, 27.5],
+        [31.6, 34.5],
+        [33.9, 41.5],
+        [36.2, 48.5],
+        [38.6, 13.5],
+        [36.3, 20.5],
+        [34.2, 27.5],
+        [32.1, 34.5],
+        [29.8, 41.5],
+        [27.6, 48.5],
+      ].map(([x, y], index) => (
+        <line
+          key={index}
+          x1={x - 1.6}
+          y1={y + 1.4}
+          x2={x + 1.6}
+          y2={y - 1.4}
+          stroke="#f7e8d2"
+          strokeWidth="0.8"
+          strokeLinecap="round"
+          opacity="0.75"
+        />
+      ))}
+      <circle
+        cx="32"
+        cy="32"
+        r="27.5"
+        fill="none"
+        stroke="#3d070c"
+        strokeWidth="1.4"
+      />
+    </svg>
+  );
+}
+
+function CurrentBowlerCard({
+  name,
+  line,
+  ballsPerOver,
+  onChange,
+}: {
+  name: string;
+  line:
+    | {
+        legalBalls: number;
+        maidens: number;
+        runs: number;
+        wickets: number;
+        economy: number;
+      }
+    | undefined;
+  ballsPerOver: number;
+  onChange?: () => void;
+}) {
+  const overs = oversText(line?.legalBalls ?? 0, ballsPerOver);
+  return (
+    <div className="rounded-2xl border border-white/[0.07] bg-[linear-gradient(120deg,rgba(194,39,48,0.10),rgba(255,255,255,0.02))] p-3.5 sm:p-4">
+      <div className="flex items-center gap-3">
+        <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-black/25 ring-1 ring-white/10">
+          <CricketBall className="size-9 drop-shadow-[0_2px_6px_rgba(0,0,0,0.55)]" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-[9px] font-semibold uppercase tracking-[0.18em] text-[var(--info)]">
+            Current bowler
+          </p>
+          <p className="mt-0.5 truncate text-sm font-semibold text-white">{name}</p>
+          <p className="num mt-1 text-[11px] text-[#c6d3e6]">
+            {overs}-{line?.maidens ?? 0}-{line?.runs ?? 0}-{line?.wickets ?? 0}
+            <span className="mx-1.5 text-white/20">·</span>
+            <span className="text-[var(--muted)]">Econ</span>{" "}
+            {(line?.economy ?? 0).toFixed(2)}
+          </p>
+        </div>
+        {onChange ? (
+          <Button
+            variant="outline"
+            size="sm"
+            className="shrink-0"
+            onClick={onChange}
+          >
+            <RefreshCw /> Change
+          </Button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 export function LiveBoard({
   state,
   variant = "console",
   actions,
   connected = true,
+  onChangeBowler,
 }: {
   state: MatchState;
   variant?: "console" | "public";
   actions?: React.ReactNode;
   connected?: boolean;
+  onChangeBowler?: () => void;
 }) {
   const current = state.currentInnings;
   const computation = current?.computation ?? null;
@@ -317,21 +448,12 @@ export function LiveBoard({
               </div>
 
               <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-center">
-                <div className="flex min-w-0 items-center gap-2.5 rounded-xl border border-white/[0.06] bg-white/[0.02] px-3 py-2.5">
-                  <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white/[0.04] text-[10px] font-bold uppercase tracking-wider text-[var(--info)]">
-                    Bowl
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs font-semibold text-white">
-                      {batterName(computation.bowlerId)}
-                    </p>
-                    <p className="num text-[10px] text-[var(--muted)]">
-                      {oversText(bowler?.legalBalls ?? 0, state.match.ballsPerOver)}-{bowler?.maidens ?? 0}-
-                      {bowler?.runs ?? 0}-{bowler?.wickets ?? 0} · Econ{" "}
-                      {(bowler?.economy ?? 0).toFixed(2)}
-                    </p>
-                  </div>
-                </div>
+                <CurrentBowlerCard
+                  name={batterName(computation.bowlerId)}
+                  line={bowler}
+                  ballsPerOver={state.match.ballsPerOver}
+                  onChange={variant === "console" ? onChangeBowler : undefined}
+                />
 
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="eyebrow mr-1">This over</span>

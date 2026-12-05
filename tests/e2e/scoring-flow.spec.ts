@@ -1,5 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
-import { registerViaUi, startQuickMatch, uniqueEmail } from "./helpers";
+import {
+  apiGet,
+  apiPost,
+  registerViaUi,
+  startQuickMatch,
+  uniqueEmail,
+} from "./helpers";
 
 test.use({ viewport: { width: 390, height: 844 } });
 
@@ -15,16 +21,15 @@ interface Computation {
 }
 
 async function fetchState(page: Page, matchId: string) {
-  const response = await page.request.get(`/api/matches/${matchId}`);
-  expect(response.ok()).toBeTruthy();
-  const body = (await response.json()) as {
+  const response = await apiGet<{
     state: {
       players: { playerId: string; name: string }[];
       currentInnings: { computation: Computation } | null;
       latestDeliveries: { strikerId: string; nonStrikerId: string }[];
     };
-  };
-  return body.state;
+  }>(page, `/api/matches/${matchId}`);
+  expect(response.status).toBe(200);
+  return response.body.state;
 }
 
 async function waitForComputation(
@@ -175,13 +180,12 @@ test("second over requires a new bowler and a three rotates the strike", async (
   expect(swapStriker).not.toBeNull();
   expect(swapNonStriker).not.toBeNull();
 
-  const swapResponse = await page.request.post(
+  const swapResponse = await apiPost(
+    page,
     `/api/matches/${matchId}/players`,
-    {
-      data: { strikerId: swapStriker, nonStrikerId: swapNonStriker },
-    },
+    { strikerId: swapStriker, nonStrikerId: swapNonStriker },
   );
-  expect(swapResponse.ok()).toBeTruthy();
+  expect(swapResponse.status).toBe(200);
 
   const swapped = await waitForComputation(
     page,

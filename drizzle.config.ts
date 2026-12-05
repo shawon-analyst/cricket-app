@@ -1,19 +1,16 @@
 import { defineConfig } from "drizzle-kit";
-import { config } from "dotenv";
-import { resolveDatabaseConfig } from "./src/lib/db/config";
 
-config({ path: ".env.local" });
-config();
-
-const database = resolveDatabaseConfig();
-
+/**
+ * Schema generation only. There is no remote database: the runtime opens the
+ * SQLite file in the OS application-data directory. `drizzle-kit generate`
+ * uses this local placeholder path.
+ */
 export default defineConfig({
   schema: "./src/lib/db/schema.ts",
   out: "./drizzle",
-  dialect: "turso",
+  dialect: "sqlite",
   dbCredentials: {
-    url: database.url,
-    authToken: database.authToken,
+    url: process.env.DATABASE_URL ?? "file:./crease-web.db",
   },
   strict: true,
   verbose: true,

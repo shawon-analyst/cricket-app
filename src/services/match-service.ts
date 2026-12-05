@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import { and, asc, desc, eq, inArray, max, sql } from "drizzle-orm";
 import {
   computeInnings,
@@ -58,7 +57,8 @@ function sideMaxWickets(
 }
 
 function makeShareCode(): string {
-  const bytes = randomBytes(8);
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
   let code = "";
   for (let i = 0; i < 8; i += 1) {
     code += SHARE_ALPHABET[bytes[i] % SHARE_ALPHABET.length];

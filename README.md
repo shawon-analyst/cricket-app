@@ -1,164 +1,185 @@
-# Cricket Scoreboard
+# CREASE
 
-A mobile-first cricket scoring platform for club and recreational matches. Every
-account gets a private workspace of teams, players and matches, with ball-by-ball
-scoring, corrections, a public live board and a full scorecard.
+CREASE is a native, offline-first cricket scoring desk for clubs and recreational
+matches. Every account, team, player, match and delivery lives in a local SQLite
+database on the device. There is no server, no cloud database and no network
+dependency.
 
-Built with Next.js App Router, React, TypeScript (strict), Tailwind CSS,
-shadcn-style Radix components, Drizzle ORM and libSQL/Turso.
+The application shell is **Tauri 2** with a **React + TypeScript + Vite** UI and a
+**Rust + SQLite (`rusqlite`)** data layer. The scoring engine, scorecards, match
+history and visual design are the same application that previously ran on
+Next.js; only the runtime and storage changed.
+
+## What runs where
+
+| Layer | Technology |
+| --- | --- |
+| Desktop / mobile shell | Tauri 2 (Windows, Android; iOS-ready) |
+| UI | React 19, TypeScript, Vite, Tailwind CSS 4, Radix components |
+| Scoring engine | Pure TypeScript (`src/cricket-engine`) |
+| Persistence | Native SQLite through Rust `rusqlite` |
+| Web preview | Vite middleware using Node's built-in `node:sqlite` |
+| Passwords | Argon2id in Rust (native) or `hash-wasm` (preview) |
+| Migrations | Drizzle-generated SQL embedded in the bundle |
+
+### Data locations
+
+| Platform | Database | Backups |
+| --- | --- | --- |
+| Windows | `%APPDATA%\CREASE\crease.db` | `%APPDATA%\CREASE\Backups` |
+| Android | Private application storage (`crease.db`) | Private `Backups` folder, export through the system file picker |
+| iOS | Private application support directory | Private `Backups` folder, export through the system file picker |
+
+The database is WAL-mode SQLite with foreign keys enabled. Updates apply additive
+migrations; an existing database is baselined rather than recreated, so installing
+a new version never resets users, matches or deliveries.
 
 ## Features
 
-- **Open registration** — anyone can create an account from `/register`. Passwords
-  are hashed with bcrypt (12 rounds) and sessions are HTTP-only cookies stored in
-  the database.
-- **Private workspaces** — teams, players, matches and stats are scoped to the
-  account that created them. Ownership is checked on the server for every read and
-  write; a match ID from another workspace returns `404`.
-- **Four-step match wizard** — name two teams, add any number of players per side
-  (2–11), pick format/overs/innings/date/venue, record the toss, confirm and start
-  scoring. Teams and players are saved and reusable.
-- **Custom match builder** — start from the Laws of Cricket and configure balls per
-  over, 1–8 total innings, automatic or manual wicket caps, extras, bowler quotas,
-  powerplay, declarations, follow-on and an explicit batting order.
-- **Automatic wicket limits** — a lineup of *n* players can lose at most *n − 1*
-  wickets. The match cap is the larger lineup; each innings is additionally capped
-  by its own available batters.
-- **Ball-by-ball scoring** — 0–6 runs, wides, no-balls, byes, leg byes, penalties,
-  all standard wicket types, free hits, strike rotation, over completion, bowler
-  changes and batter changes.
-- **Corrections and audit trail** — undo voids the latest delivery, redo restores
-  it, and any delivery in the current innings can be corrected with a reason.
-  Aggregates are always recomputed from non-voided deliveries.
-- **Live board and scorecard** — a share-code-only public board (`/live/[code]`)
-  plus an authenticated full scorecard and CSV export.
-- **Mobile-first UI** — bottom navigation, 44 px+ touch targets, sticky scoring
-  controls, responsive tables and no horizontal page overflow.
+- **Device-local accounts** — register, sign in and sign out without a network.
+  Multiple accounts can use one device; every account is isolated.
+- **Argon2id passwords** — hashed natively; legacy bcrypt/scrypt hashes are
+  verified on sign-in and upgraded transparently.
+- **Password change and account deletion** — both require the current password;
+  deletion removes the account's teams, players, matches, deliveries and sessions.
+- **Full match lifecycle** — four-step wizard, custom Laws configuration, toss,
+  innings, declarations, follow-on, results and corrections.
+- **Ball-by-ball scoring** — runs, extras, wickets, free hits, strike rotation and
+  an authoritative delivery log.
+- **Automatic over completion** — a modal pauses scoring after the configured
+  legal balls, shows the over summary and ball-by-ball, then requires a valid next
+  bowler before the next over can start.
+- **Backups** — automatic after completed matches and every six hours, the last ten
+  automatic copies are retained. Manual backup, restore, full-database export,
+  match/account JSON export and import are available in Settings.
+- **Public scorecard** — a share-code route (`#/live/CODE` in the native shell)
+  that reads the same local database.
+- **Mobile-first UI** — touch-sized controls, bottom navigation, responsive modal
+  and no horizontal overflow.
 
-## Getting started
+## Development
+
+Requirements: Node.js 24+ (for `node:sqlite` in the preview).
 
 ```bash
 npm install
-cp .env.example .env.local   # uncomment one database mode and fill in the values
-npm run db:migrate
-npm run dev
+npm run dev          # Vite dev server, browser preview at http://127.0.0.1:5173
+npm run preview      # Built preview at http://127.0.0.1:3100
 ```
 
-Open <http://localhost:3000>, create an account, and start a match. For a
-throwaway local database, uncomment `DATABASE_URL=file:./local.db`; for Turso,
-uncomment `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`.
+The preview stores data in `./crease-web.db` by default. Override it with
+`CREASE_WEB_DB=/path/to/file.db`.
 
-### Environment
+### Native builds
 
-The database runs in one explicit mode:
+Requirements for Windows:
 
-| Mode | Variables | Notes |
-| --- | --- | --- |
-| Turso (production) | `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | Both are required. A configured Turso URL takes precedence over `DATABASE_URL`. |
-| Local (development) | `DATABASE_URL=file:./local.db` | Explicit only. Leave the `TURSO_*` variables unset. |
-
-| Variable | Purpose |
-| --- | --- |
-| `TURSO_DATABASE_URL` | Remote libSQL URL (`libsql://`, `https://` or `wss://`). |
-| `TURSO_AUTH_TOKEN` | Token for the remote database. Required in Turso mode. |
-| `DATABASE_URL` | Local `file:` database. Ignored when Turso mode is configured. |
-| `AUTH_SECRET` | Long random secret used by the auth layer. |
-| `NEXT_PUBLIC_APP_URL` | Public origin, used for links and origin checks. |
-
-There is no implicit `local.db` fallback. If Turso is unreachable the app shows
-a connectivity screen, keeps the session cookie and retries safe connections;
-it never switches databases or reports an outage as a signed-out user. The
-libSQL transport retries pre-connection failures with bounded exponential
-backoff and reconnects the shared client after a dropped connection.
-
-Never commit `.env.local`. The repository ships `.env.example` only.
-
-### Database
-
-The schema uses twelve `cricket_`-prefixed tables: users, sessions, teams,
-players, matches, match teams, match players, innings, deliveries, match events,
-match permissions and audit logs. Migrations live in `drizzle/` and are additive.
+1. Rust (stable) with the MSVC toolchain: <https://rustup.rs>
+2. Microsoft C++ Build Tools with the Windows 10/11 SDK
+3. WebView2 (included with current Windows)
 
 ```bash
-npm run db:generate   # generate SQL from schema changes
-npm run db:migrate    # apply migrations to the configured database
-npm run db:inspect    # list tables and row counts
-npm run db:clear      # dry run: show rows that would be deleted
-npm run db:clear -- --yes   # delete every row, keep schema and migrations
+npm run tauri:dev     # desktop development shell
+npm run tauri:build   # NSIS/MSI installers under src-tauri/target/release/bundle
 ```
 
-Matches snapshot team and player details, so later edits to a team or player do
-not rewrite historical scorecards. Deliveries are the source of truth for every
-score shown in the app.
+For Android, install JDK 17, the Android SDK/NDK and set `JAVA_HOME`,
+`ANDROID_HOME` and `NDK_HOME`. Then:
 
-## Scripts
+```bash
+npm run tauri android init
+npm run tauri android dev
+npm run tauri android build
+```
 
-| Script | Description |
-| --- | --- |
-| `npm run dev` | Development server. |
-| `npm run build` / `npm start` | Production build and server. |
-| `npm run typecheck` | `tsc --noEmit`. |
-| `npm run lint` | ESLint. |
-| `npm test` | Vitest unit tests. |
-| `npm run test:e2e` | Production build plus Playwright end-to-end tests. |
+See [docs/ANDROID.md](./docs/ANDROID.md) for the full prerequisite list and device
+testing steps.
 
-End-to-end tests use a throwaway `e2e.db` and never touch the configured Turso
-database.
+> The repository's CI-style checks (`typecheck`, `lint`, unit tests, Playwright)
+> run without Rust. Native installers must be produced on a machine with the
+> prerequisites above.
+
+## Tests
+
+```bash
+npm run typecheck
+npm run lint
+npm test             # Vitest unit tests (scoring engine, rules, stats)
+npm run test:e2e     # builds and runs Playwright against Vite preview
+```
+
+The Playwright suite uses a throwaway `e2e.db`, registers accounts through the UI
+and calls `/api/*` inside the page, exercising the same in-process router the
+packaged app uses.
+
+## Database and migrations
+
+```bash
+npm run db:generate          # generate SQL from schema changes
+npm run db:embed             # embed drizzle/*.sql into src/lib/db/migrations.generated.ts
+npm run db:migrate           # apply embedded migrations to ./crease-web.db
+npm run db:inspect           # list tables and row counts
+npm run db:clear             # dry run
+npm run db:clear -- --yes    # delete application rows, keep schema
+```
+
+Schema tables use the `cricket_` prefix. Deliveries are the source of truth for
+every score, so corrections and voids always recompute aggregates from the log.
+
+## Legacy Turso import
+
+The original cloud database is **never modified**. To export it for import:
+
+```bash
+# .env.local: TURSO_DATABASE_URL=...  TURSO_AUTH_TOKEN=...
+npm run legacy:export        # writes legacy-turso-export-YYYY-MM-DD.json
+npm run legacy:import -- legacy-turso-export-2026-01-01.json   # optional CLI
+```
+
+The export script issues SELECTs only; the remote database is never modified.
+Import the JSON from **Settings → Data & backups → Import file**, or use the
+optional CLI to rebuild a local `crease.db` directly. The CLI filters columns to
+the current schema and runs one transaction, so an old export cannot add stray
+columns.
 
 ## Architecture
 
 ```
 src/
-  app/                 App Router pages and API routes
-  components/          UI: wizard, live console, scorecard, boards
-  cricket-engine/      Pure scoring engine (deliveries, innings, results)
+  app/api/            Route modules, dispatched in-process (no HTTP server)
+  components/         UI: wizard, live console, scorecard, settings
+  cricket-engine/     Pure scoring engine
   lib/
-    auth/              Password hashing, sessions, match access
-    db/                Drizzle client and schema
-    validations/       Zod request schemas
-  services/            Server-side data access and match mutations
+    api.ts            Response helpers and error mapping
+    auth/             Argon2id, local sessions, match access
+    db/               Drizzle adapter, executor, migrations
+    local-api/        In-process /api/* router
+    native/           Backup, export and file-picker helpers
+    next/             `next/link` and `next/navigation` compatibility shims
+  routes/             React Router pages
+  services/           Data access, transactions, match mutations
+src-tauri/
+  src/lib.rs          SQLite, Argon2id, backups, export/import commands
+  capabilities/       Tauri permissions
 tests/
-  unit/                Validation and rules tests
-  e2e/                 Playwright specs
+  unit/               Validation and rules tests
+  e2e/                Playwright specs
 ```
 
-- The engine is independent of React and the database: it takes deliveries plus
-  rules and returns a full innings computation (batting, bowling, extras, fall of
-  wickets, partnerships, over summaries, strike and completion state).
-- Services own persistence and authorization. API routes validate input with Zod,
-  verify the session and same-origin writes, then call a service.
-- Writes that change score use transactions; delivery POSTs require an
-  idempotency key so retries cannot double-count a ball.
+### Request flow
 
-## API overview
+`apiFetch("/api/...")` is intercepted at boot. The local router matches the path
+against the existing route modules, invokes the handler with a real `Request` and
+returns a `Response`. Drizzle runs against `sqlite-proxy`; the executor serialises
+statements and sends them to Rust (native) or the preview middleware (browser).
 
-| Method | Route | Purpose |
-| --- | --- | --- |
-| `POST` | `/api/auth/register` | Create an account. |
-| `POST` | `/api/auth/login` / `/logout` | Session lifecycle. |
-| `GET` | `/api/auth/me` | Current user. |
-| `GET/POST` | `/api/teams`, `/api/players` | Workspace teams and players. |
-| `GET/POST` | `/api/matches` | List or create matches. |
-| `POST` | `/api/matches/quick` | Wizard one-shot: teams, players, match, toss, first innings. |
-| `GET` | `/api/matches/[id]` | Full match state. |
-| `POST` | `/api/matches/[id]/deliveries` | Record a delivery. |
-| `PATCH` | `/api/matches/[id]/deliveries/[deliveryId]` | Correct a delivery. |
-| `POST` | `/api/matches/[id]/undo` / `redo` | Void or restore the latest delivery. |
-| `POST` | `/api/matches/[id]/innings/start` / `end` | Innings lifecycle. |
-| `POST` | `/api/matches/[id]/result` | Set or override the result. |
-| `GET` | `/api/matches/[id]/export` | CSV export. |
-| `GET` | `/api/public/matches/[key]` | Public board by share code. |
+No request leaves the application. There is no Turso client, no remote auth and
+no service worker cache in the runtime.
 
-## Scoring rules
+## Known limits
 
-See [CRICKET_RULES.md](./CRICKET_RULES.md) for the full rules model, including
-extras, strike rotation, wicket types, innings completion, follow-on and results.
-
-## Limitations
-
-- No Duckworth–Lewis–Stern calculations; rain-adjusted targets must be set
-  manually through match rules.
-- No multi-scorer invitations yet. Each match belongs to one workspace; sharing is
-  read-only through the public board.
-- Test-match time (days/sessions) is not simulated; declarations, follow-on and
-  draws are supported as explicit actions.
+- No Duckworth–Lewis–Stern calculations.
+- Super overs are a configurable rule flag but are not simulated by the engine.
+- Test-match time is not simulated; declarations, follow-on and draws are explicit
+  actions.
+- Ball tracking, wagon wheels and field placement are out of scope.
