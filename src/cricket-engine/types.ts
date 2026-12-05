@@ -231,6 +231,20 @@ export interface ScoredDelivery {
   freeHit: boolean;
 }
 
+/**
+ * Derived innings state-machine phase. The persisted innings status remains
+ * `upcoming` / `in_progress` / `completed`; this finer phase is computed from
+ * the delivery log plus the currently selected players.
+ */
+export type InningsPhase =
+  | "READY"
+  | "IN_PROGRESS"
+  | "OVER_COMPLETE"
+  | "AWAITING_NEXT_BOWLER"
+  | "AWAITING_NEXT_BATTER"
+  | "INNINGS_COMPLETE"
+  | "MATCH_COMPLETE";
+
 export interface InningsInput {
   rules: CricketRules;
   battingPlayerIds: string[];
@@ -244,6 +258,18 @@ export interface InningsInput {
   strikerId?: string | null;
   nonStrikerId?: string | null;
   bowlerId?: string | null;
+  /**
+   * When true, a genuinely vacant end is filled from the supplied
+   * `strikerId`/`nonStrikerId` (a batter brought in after a wicket).
+   */
+  honorPersistedEnds?: boolean;
+  /**
+   * When true, the supplied `strikerId`/`nonStrikerId` are the authoritative
+   * current ends even when the delivery log already has two batters. This is
+   * only set for an explicit scorer override (a manual end swap) recorded
+   * after the latest delivery; a stale row never wins over the log.
+   */
+  persistedEndsAuthoritative?: boolean;
   includeVoided?: boolean;
   /** Side-specific manual wicket cap for this innings. */
   maxWickets?: number;
@@ -265,6 +291,19 @@ export interface InningsComputation {
   nonStrikerId: string | null;
   bowlerId: string | null;
   freeHit: boolean;
+  /** True once the last legal ball completed an over and the innings continues. */
+  overComplete: boolean;
+  /** True when a new over is waiting for a valid bowler selection. */
+  awaitingNextBowler: boolean;
+  /** True when a wicket has vacated an end and no incoming batter is recorded. */
+  awaitingNextBatter: boolean;
+  /** Bowler who bowled the over that just completed (for the over summary). */
+  lastOverBowlerId: string | null;
+  /** 1-based number of the over that will be bowled next, when known. */
+  nextOverNumber: number | null;
+  /** Derived state-machine phase; see `InningsPhase`. */
+  phase: InningsPhase;
+  /** Backwards-compatible alias of `awaitingNextBowler`. */
   needsNewBowler: boolean;
   isComplete: boolean;
   completionReason: InningsCompletionReason | null;

@@ -25,7 +25,7 @@ import type {
   MatchRow,
   MatchTeamRow,
 } from "@/lib/db/types";
-import { computeAllInnings } from "./match-compute";
+import { computeAllInnings, inningsWithEndsOverride } from "./match-compute";
 
 export type InningsStateDTO = InningsRow & {
   computation: InningsComputation;
@@ -82,14 +82,15 @@ export async function loadMatchState(
       .from(innings)
       .where(eq(innings.matchId, match.id))
       .orderBy(innings.inningsNumber),
-    options.includeEvents === false
-      ? Promise.resolve([] as MatchEventRow[])
-      : db
-          .select()
-          .from(matchEvents)
-          .where(eq(matchEvents.matchId, match.id))
-          .orderBy(desc(matchEvents.createdAt))
-          .limit(60),
+    // Player-change events are always loaded so an explicit end swap can be
+    // distinguished from a stale innings row; they are only exposed when
+    // requested.
+    db
+      .select()
+      .from(matchEvents)
+      .where(eq(matchEvents.matchId, match.id))
+      .orderBy(desc(matchEvents.createdAt))
+      .limit(60),
   ]);
 
   const activeRow =
@@ -103,7 +104,13 @@ export async function loadMatchState(
     .where(eq(deliveries.matchId, match.id))
     .orderBy(deliveries.inningsId, deliveries.sequence);
 
-  const computed = computeAllInnings(match, playerRows, inningsRows, deliveryRows);
+  const computed = computeAllInnings(match, playerRows, inningsRows, deliveryRows, {
+    honorPersistedEnds: true,
+    authoritativeEndsInningsIds: inningsWithEndsOverride(
+      eventRows,
+      deliveryRows,
+    ),
+  });
   const current = computed.find((c) => c.row.id === activeRow?.id) ?? null;
 
   const summaries = computed.map(({ row, computation }) => ({
@@ -193,7 +200,7 @@ export async function loadMatchState(
     result,
     followOn,
     nextInnings,
-    events: eventRows,
+    events: options.includeEvents === false ? [] : eventRows,
     currentDeliveries,
     latestDeliveries,
   };

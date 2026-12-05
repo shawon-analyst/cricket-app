@@ -68,17 +68,29 @@ export async function rebuildMatch(
     const reopened = !isComplete && row.status === "completed";
 
     const hasDeliveries = computation.scoredDeliveries.length > 0;
-    const nextStriker = isComplete
-      ? row.currentStrikerId
-      : (computation.strikerId ?? row.currentStrikerId);
+    const lastActiveDelivery = computation.scoredDeliveries.at(-1)?.delivery;
+    const nextStriker = isComplete ? row.currentStrikerId : computation.strikerId;
     const nextNonStriker = isComplete
       ? row.currentNonStrikerId
-      : (computation.nonStrikerId ?? row.currentNonStrikerId);
-    const nextBowler = !hasDeliveries
-      ? row.currentBowlerId
-      : computation.needsNewBowler
-        ? null
-        : (computation.bowlerId ?? row.currentBowlerId);
+      : computation.nonStrikerId;
+    /*
+     * Between overs the innings row keeps the bowler who just finished so the
+     * over-complete screen can show their figures. A newly selected next-over
+     * bowler is written by changePlayers and is preserved here. Mid-over the
+     * bowler of the current over (the last active delivery) is authoritative;
+     * this also normalises an undo that reopens an over.
+     */
+    const nextBowler = isComplete
+      ? (computation.bowlerId ?? row.currentBowlerId)
+      : !hasDeliveries
+        ? row.currentBowlerId
+        : computation.overComplete
+          ? (computation.bowlerId ??
+            computation.lastOverBowlerId ??
+            row.currentBowlerId)
+          : (lastActiveDelivery?.bowlerId ??
+            computation.bowlerId ??
+            row.currentBowlerId);
 
     await executor
       .update(innings)

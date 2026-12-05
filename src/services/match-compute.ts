@@ -8,6 +8,7 @@ import {
 import type {
   DeliveryRow,
   InningsRow,
+  MatchEventRow,
   MatchPlayerRow,
   MatchRow,
 } from "@/lib/db/types";
@@ -64,11 +65,49 @@ export function playingXi(
     .map((p) => p.playerId);
 }
 
+/**
+ * Innings whose persisted ends were explicitly overridden by the scorer after
+ * the latest delivery. The innings row is written by `changePlayers`, so the
+ * override is trusted only while it is newer than the last ball. This keeps a
+ * stale row (written before the rotation fix) from overriding the delivery
+ * log while still honouring a deliberate "swap ends" action.
+ */
+export function inningsWithEndsOverride(
+  events: Pick<MatchEventRow, "inningsId" | "type" | "payload" | "createdAt">[],
+  deliveries: Pick<DeliveryRow, "inningsId" | "createdAt" | "isVoided">[],
+): Set<string> {
+  const lastDeliveryAt = new Map<string, number>();
+  for (const delivery of deliveries) {
+    if (delivery.isVoided) continue;
+    const at = delivery.createdAt.getTime();
+    if (at > (lastDeliveryAt.get(delivery.inningsId) ?? 0)) {
+      lastDeliveryAt.set(delivery.inningsId, at);
+    }
+  }
+
+  const overridden = new Set<string>();
+  for (const event of events) {
+    if (event.type !== "player_change" || !event.inningsId) continue;
+    if (event.payload?.changedEnds !== true) continue;
+    if (
+      event.createdAt.getTime() >
+      (lastDeliveryAt.get(event.inningsId) ?? 0)
+    ) {
+      overridden.add(event.inningsId);
+    }
+  }
+  return overridden;
+}
+
 export function computeAllInnings(
   match: MatchRow,
   players: MatchPlayerRow[],
   inningsRows: InningsRow[],
   deliveries: DeliveryRow[],
+  options: {
+    honorPersistedEnds?: boolean;
+    authoritativeEndsInningsIds?: Set<string>;
+  } = {},
 ): ComputedInnings[] {
   return [...inningsRows]
     .sort((a, b) => a.inningsNumber - b.inningsNumber)
@@ -105,7 +144,19 @@ export function computeAllInnings(
         strikerId: row.currentStrikerId,
         nonStrikerId: row.currentNonStrikerId,
         bowlerId: row.currentBowlerId,
+        honorPersistedEnds: options.honorPersistedEnds ?? false,
+        persistedEndsAuthoritative:
+          options.authoritativeEndsInningsIds?.has(row.id) ?? false,
       });
-      return { row, computation, battingPlayerIds, bowlingPlayerIds };
+      const phase =
+        match.status === "completed" || match.status === "abandoned"
+          ? "MATCH_COMPLETE"
+          : computation.phase;
+      return {
+        row,
+        computation: { ...computation, phase },
+        battingPlayerIds,
+        bowlingPlayerIds,
+      };
     });
 }

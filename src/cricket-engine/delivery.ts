@@ -9,6 +9,7 @@ import {
   type ValidationResult,
   type WicketType,
 } from "./types";
+import { completedRunsForRotation } from "./scoring/strike-rotation";
 
 /** Total runs added to the team total by a delivery. */
 export function deliveryTotal(input: Pick<
@@ -49,16 +50,13 @@ export function runsRunForStrike(
   >,
   widePenalty: number,
 ): number {
-  const wideRunsRun =
-    input.wideRuns > 0 ? Math.max(0, input.wideRuns - widePenalty) : 0;
-  return (
-    input.batterRuns +
-    input.byeRuns +
-    input.legByeRuns +
-    wideRunsRun +
-    // A no-ball penalty is not a run; batter/bye/leg-bye runs already included.
-    0
-  );
+  return completedRunsForRotation({
+    batterRuns: input.batterRuns,
+    byeRuns: input.byeRuns,
+    legByeRuns: input.legByeRuns,
+    wideRuns: input.wideRuns,
+    widePenalty,
+  });
 }
 
 export function bowlerCredited(type: WicketType): boolean {

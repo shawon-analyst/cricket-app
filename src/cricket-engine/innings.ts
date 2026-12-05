@@ -8,15 +8,16 @@ import {
   strikeRate,
 } from "./delivery";
 import { withRuleDefaults } from "./rules/types";
+import { rotateStrike } from "./scoring/strike-rotation";
 import type {
   BattingLine,
   BowlingLine,
-  EngineDelivery,
   ExtrasBreakdown,
   FallOfWicket,
   InningsCompletionReason,
   InningsComputation,
   InningsInput,
+  InningsPhase,
   OverSummary,
   Partnership,
   ScoredDelivery,
@@ -100,15 +101,14 @@ export function computeInnings(input: InningsInput): InningsComputation {
   let wickets = 0;
   let legalBalls = 0;
   let freeHit = false;
-  let needsNewBowler = deliveries.length === 0;
+  let lastCompletedOverBowlerId: string | null = null;
+  let lastDeliveryWasLegal = false;
 
   const firstDelivery = deliveries[0];
   let strikerId: string | null =
     firstDelivery?.strikerId ?? input.strikerId ?? null;
   let nonStrikerId: string | null =
     firstDelivery?.nonStrikerId ?? input.nonStrikerId ?? null;
-  let bowlerId: string | null =
-    firstDelivery?.bowlerId ?? input.bowlerId ?? null;
 
   let partnershipBatters: [string, string] | null =
     strikerId && nonStrikerId && strikerId !== nonStrikerId
@@ -279,30 +279,28 @@ export function computeInnings(input: InningsInput): InningsComputation {
     }
 
     // --- Strike / end rotation -------------------------------------------------
-    let endStriker: string | null = delivery.strikerId;
-    let endNonStriker: string | null = delivery.nonStrikerId;
-    const runsRun = runsRunForStrike(delivery, rules.widePenalty);
-    if (runsRun % 2 === 1) {
-      [endStriker, endNonStriker] = [endNonStriker, endStriker];
-    }
-
-    if (delivery.wicket) {
-      const dismissedId = delivery.wicket.dismissedPlayerId;
-      const incoming = delivery.wicket.incomingBatterId ?? null;
-      if (dismissedId === endStriker) {
-        endStriker = incoming;
-      } else if (dismissedId === endNonStriker) {
-        endNonStriker = incoming;
-      }
-    }
-
-    // A new over is bowled from the other end.
     const endedOver =
       isLegal && legalAfter > 0 && legalAfter % rules.ballsPerOver === 0;
-    if (endedOver) {
-      [endStriker, endNonStriker] = [endNonStriker, endStriker];
-    }
+    const rotation = rotateStrike({
+      strikerId: delivery.strikerId,
+      nonStrikerId: delivery.nonStrikerId,
+      completedRuns: runsRunForStrike(delivery, rules.widePenalty),
+      boundaryType:
+        delivery.boundaryRuns === 4 || delivery.boundaryRuns === 6
+          ? delivery.boundaryRuns
+          : 0,
+      isLegalDelivery: isLegal,
+      isOverComplete: endedOver,
+      dismissal: delivery.wicket
+        ? {
+            dismissedPlayerId: delivery.wicket.dismissedPlayerId,
+            incomingBatterId: delivery.wicket.incomingBatterId ?? null,
+          }
+        : null,
+    });
 
+    const endStriker = rotation.strikerId;
+    const endNonStriker = rotation.nonStrikerId;
     strikerId = endStriker;
     nonStrikerId = endNonStriker;
 
@@ -314,8 +312,8 @@ export function computeInnings(input: InningsInput): InningsComputation {
 
     freeHit = freeHitAfterDelivery(rules, delivery, freeHit);
     legalBalls = legalAfter;
-    needsNewBowler = endedOver && legalAfter > 0;
-    bowlerId = endedOver ? null : delivery.bowlerId;
+    lastDeliveryWasLegal = isLegal;
+    if (endedOver) lastCompletedOverBowlerId = delivery.bowlerId;
 
     scoredDeliveries.push({
       delivery,
@@ -432,7 +430,123 @@ export function computeInnings(input: InningsInput): InningsComputation {
     applyCompletion(true, "no_batters");
   }
 
-  const finalBowlerId = isComplete ? (bowlerId ?? lastBowler(deliveries)) : bowlerId;
+  const lastDelivery = deliveries.at(-1) ?? null;
+  const lastDeliveryBowlerId = lastDelivery?.bowlerId ?? null;
+
+  /*
+   * The delivery log is authoritative for the two ends. The only things it
+   * cannot express are a batter brought in at a genuinely vacant end and an
+   * explicit scorer end swap after the latest ball; both live on the innings
+   * row. A vacancy is always filled from the row. The persisted pair only
+   * overrides two occupied ends when the caller proves the override was
+   * written after the latest delivery (`persistedEndsAuthoritative`), so a row
+   * written before the rotation fix can never undo the log.
+   */
+  if (input.honorPersistedEnds && !isComplete) {
+    const persistedStriker = input.strikerId ?? null;
+    const persistedNonStriker = input.nonStrikerId ?? null;
+    const stillAvailable = (id: string | null) => {
+      if (!id) return false;
+      const line = batting.get(id);
+      return (
+        Boolean(line) && line!.status !== "out" && line!.status !== "retired_hurt"
+      );
+    };
+    const validStriker = stillAvailable(persistedStriker);
+    const validNonStriker = stillAvailable(persistedNonStriker);
+    if (
+      input.persistedEndsAuthoritative &&
+      validStriker &&
+      validNonStriker &&
+      persistedStriker !== persistedNonStriker
+    ) {
+      strikerId = persistedStriker;
+      nonStrikerId = persistedNonStriker;
+    } else {
+      if (strikerId === null && validStriker) {
+        strikerId = persistedStriker;
+      }
+      if (nonStrikerId === null && validNonStriker) {
+        nonStrikerId = persistedNonStriker;
+      }
+    }
+  }
+
+  const overComplete =
+    !isComplete &&
+    Boolean(lastDelivery) &&
+    lastDeliveryWasLegal &&
+    legalBalls > 0 &&
+    legalBalls % rules.ballsPerOver === 0;
+  const awaitingNextBatter =
+    !isComplete &&
+    deliveries.length > 0 &&
+    (strikerId === null || nonStrikerId === null);
+
+  /*
+   * The bowler for the *next* delivery is not always the bowler of the last
+   * delivery:
+   * - before the first ball, it is the persisted opening bowler;
+   * - mid-over, it is the persisted (possibly changed) bowler;
+   * - after an over, the persisted value is only valid when it is a new
+   *   selection that obeys the consecutive-over and quota rules.
+   */
+  const persistedBowlerId = input.bowlerId ?? null;
+  let bowlerId: string | null = null;
+  let awaitingNextBowler = false;
+
+  if (isComplete) {
+    bowlerId = lastDeliveryBowlerId;
+  } else if (deliveries.length === 0) {
+    bowlerId = persistedBowlerId;
+    awaitingNextBowler = !bowlerId;
+  } else if (overComplete) {
+    const consecutiveBlocked =
+      !rules.allowConsecutiveOvers &&
+      Boolean(lastCompletedOverBowlerId) &&
+      persistedBowlerId === lastCompletedOverBowlerId;
+    const quota = rules.maxOversPerBowler;
+    const quotaBlocked =
+      quota !== null &&
+      Boolean(persistedBowlerId) &&
+      (bowling.get(persistedBowlerId!)?.legalBalls ?? 0) >=
+        quota * rules.ballsPerOver;
+    const validSelection =
+      Boolean(persistedBowlerId) &&
+      bowling.has(persistedBowlerId!) &&
+      !consecutiveBlocked &&
+      !quotaBlocked;
+    bowlerId = validSelection ? persistedBowlerId : null;
+    awaitingNextBowler = !validSelection;
+  } else {
+    bowlerId = persistedBowlerId ?? lastDeliveryBowlerId;
+    awaitingNextBowler = !bowlerId;
+  }
+
+  const lastOverBowlerId = overComplete
+    ? (lastCompletedOverBowlerId ?? lastDeliveryBowlerId)
+    : lastCompletedOverBowlerId;
+
+  const phase: InningsPhase = isComplete
+    ? "INNINGS_COMPLETE"
+    : awaitingNextBatter
+      ? "AWAITING_NEXT_BATTER"
+      : overComplete && awaitingNextBowler
+        ? "AWAITING_NEXT_BOWLER"
+        : overComplete
+          ? "OVER_COMPLETE"
+          : deliveries.length === 0
+            ? "READY"
+            : "IN_PROGRESS";
+
+  const nextOverNumber = isComplete
+    ? null
+    : overComplete
+      ? Math.floor(legalBalls / rules.ballsPerOver) + 1
+      : deliveries.length === 0
+        ? 1
+        : null;
+
   const requiredRuns =
     target !== null && !isComplete ? Math.max(0, target - runs) : null;
   const requiredBalls =
@@ -446,6 +560,8 @@ export function computeInnings(input: InningsInput): InningsComputation {
           (requiredRuns / (requiredBalls / rules.ballsPerOver)) * 100,
         ) / 100
       : null;
+
+  const allOut = isComplete && wickets >= effectiveMaxWickets;
 
   return {
     runs,
@@ -461,13 +577,17 @@ export function computeInnings(input: InningsInput): InningsComputation {
     partnerships,
     overSummaries,
     scoredDeliveries,
-    strikerId:
-      isComplete && wickets >= effectiveMaxWickets ? null : (strikerId ?? null),
-    nonStrikerId:
-      isComplete && wickets >= effectiveMaxWickets ? null : (nonStrikerId ?? null),
-    bowlerId: isComplete ? finalBowlerId : bowlerId,
+    strikerId: allOut ? null : (strikerId ?? null),
+    nonStrikerId: allOut ? null : (nonStrikerId ?? null),
+    bowlerId,
     freeHit,
-    needsNewBowler: !isComplete && (needsNewBowler || !bowlerId),
+    overComplete,
+    awaitingNextBowler,
+    awaitingNextBatter,
+    lastOverBowlerId,
+    nextOverNumber,
+    phase,
+    needsNewBowler: awaitingNextBowler,
     isComplete,
     completionReason,
     target,
@@ -482,11 +602,4 @@ export function computeInnings(input: InningsInput): InningsComputation {
 
 function isBowlerCredited(type: WicketType): boolean {
   return BOWLER_CREDITED.has(type);
-}
-
-function lastBowler(deliveries: EngineDelivery[]): string | null {
-  for (let i = deliveries.length - 1; i >= 0; i -= 1) {
-    return deliveries[i]?.bowlerId ?? null;
-  }
-  return null;
 }

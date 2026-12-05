@@ -34,7 +34,12 @@ import {
 import type { Executor, MatchRow } from "@/lib/db/types";
 import type { SessionUser } from "@/lib/auth/session";
 import { getMatchAccess } from "@/lib/auth/match-access";
-import { computeAllInnings, playingXi, toEngineDelivery } from "./match-compute";
+import {
+  computeAllInnings,
+  inningsWithEndsOverride,
+  playingXi,
+  toEngineDelivery,
+} from "./match-compute";
 import { rebuildMatch } from "./match-rebuild";
 import { loadMatchState, type MatchState } from "./match-state";
 
@@ -737,6 +742,24 @@ export async function recordDelivery(
       .where(eq(deliveries.inningsId, inningsRow.id))
       .orderBy(asc(deliveries.sequence));
 
+    // A manual end swap is written to the innings row and recorded as a
+    // player-change event. Trust it only while it is newer than the last ball.
+    const changeEvents = await tx
+      .select()
+      .from(matchEvents)
+      .where(
+        and(
+          eq(matchEvents.inningsId, inningsRow.id),
+          eq(matchEvents.type, "player_change"),
+        ),
+      )
+      .orderBy(desc(matchEvents.createdAt))
+      .limit(20);
+    const endsOverridden = inningsWithEndsOverride(
+      changeEvents,
+      allDeliveryRows,
+    ).has(inningsRow.id);
+
     const pre = computeInnings({
       rules: match.rules,
       maxWickets: sideMaxWickets(match.rules, inningsRow.battingTeamId, match.homeTeamId),
@@ -750,12 +773,23 @@ export async function recordDelivery(
       isForfeited: inningsRow.isForfeited,
       forceCompleteReason:
         inningsRow.completionReason === "match_ended" ? "match_ended" : null,
+      strikerId: inningsRow.currentStrikerId,
+      nonStrikerId: inningsRow.currentNonStrikerId,
+      bowlerId: inningsRow.currentBowlerId,
+      honorPersistedEnds: true,
+      persistedEndsAuthoritative: endsOverridden,
     });
     if (pre.isComplete) throw new ApiError(409, "This innings is already complete.");
+    if (pre.awaitingNextBowler) {
+      throw new ApiError(409, "Select the next bowler before scoring.");
+    }
+    if (pre.awaitingNextBatter) {
+      throw new ApiError(409, "Select the next batter before scoring.");
+    }
 
-    const strikerId = inningsRow.currentStrikerId;
-    const nonStrikerId = inningsRow.currentNonStrikerId;
-    const bowlerId = inningsRow.currentBowlerId;
+    const strikerId = pre.strikerId ?? inningsRow.currentStrikerId;
+    const nonStrikerId = pre.nonStrikerId ?? inningsRow.currentNonStrikerId;
+    const bowlerId = pre.bowlerId ?? inningsRow.currentBowlerId;
     if (!strikerId || !nonStrikerId || !bowlerId) {
       throw new ApiError(409, "Select the striker, non-striker and bowler before scoring.");
     }
@@ -763,7 +797,8 @@ export async function recordDelivery(
     const lastDelivery = allDeliveryRows
       .filter((d) => !d.isVoided)
       .at(-1);
-    const lastOverBowlerId = lastDelivery?.bowlerId ?? null;
+    const lastOverBowlerId =
+      pre.lastOverBowlerId ?? lastDelivery?.bowlerId ?? null;
 
     const incomingBatterId = payload.wicket?.incomingBatterId ?? null;
     if (incomingBatterId) {
@@ -1300,6 +1335,21 @@ export async function changePlayers(
       .from(deliveries)
       .where(eq(deliveries.inningsId, inningsRow.id))
       .orderBy(asc(deliveries.sequence));
+    const changeEvents = await tx
+      .select()
+      .from(matchEvents)
+      .where(
+        and(
+          eq(matchEvents.inningsId, inningsRow.id),
+          eq(matchEvents.type, "player_change"),
+        ),
+      )
+      .orderBy(desc(matchEvents.createdAt))
+      .limit(20);
+    const endsOverridden = inningsWithEndsOverride(
+      changeEvents,
+      deliveryRows,
+    ).has(inningsRow.id);
     const pre = computeInnings({
       rules: match.rules,
       maxWickets: sideMaxWickets(match.rules, inningsRow.battingTeamId, match.homeTeamId),
@@ -1307,10 +1357,21 @@ export async function changePlayers(
       bowlingPlayerIds: bowlingXI,
       deliveries: deliveryRows.filter((d) => !d.isVoided).map(toEngineDelivery),
       target: inningsRow.targetRuns,
+      strikerId: inningsRow.currentStrikerId,
+      nonStrikerId: inningsRow.currentNonStrikerId,
+      bowlerId: inningsRow.currentBowlerId,
+      honorPersistedEnds: true,
+      persistedEndsAuthoritative: endsOverridden,
     });
 
-    const nextStriker = payload.strikerId ?? inningsRow.currentStrikerId;
-    const nextNonStriker = payload.nonStrikerId ?? inningsRow.currentNonStrikerId;
+    // Default to the ends currently in effect (including an active manual
+    // override), not the raw row, so a bowler-only change preserves them.
+    const derivedStriker =
+      pre.strikerId ?? inningsRow.currentStrikerId;
+    const derivedNonStriker =
+      pre.nonStrikerId ?? inningsRow.currentNonStrikerId;
+    const nextStriker = payload.strikerId ?? derivedStriker;
+    const nextNonStriker = payload.nonStrikerId ?? derivedNonStriker;
     const nextBowler = payload.bowlerId ?? inningsRow.currentBowlerId;
     if (!nextStriker || !nextNonStriker) {
       throw new ApiError(422, "Two batters must be at the crease.");
@@ -1331,19 +1392,25 @@ export async function changePlayers(
       if (!bowlingXI.includes(payload.bowlerId)) {
         throw new ApiError(422, "The bowler must be in the bowling XI.");
       }
-      if (payload.bowlerId === inningsRow.currentBowlerId) {
-        throw new ApiError(422, "That bowler is already bowling.");
+      const quota = match.rules.maxOversPerBowler;
+      const quotaLine = pre.bowling.find((b) => b.playerId === payload.bowlerId);
+      if (
+        quota !== null &&
+        quotaLine &&
+        quotaLine.legalBalls >= quota * match.rules.ballsPerOver
+      ) {
+        throw new ApiError(
+          422,
+          `The bowler has reached the ${quota}-over quota.`,
+        );
       }
-      const midOver = pre.legalBalls % match.rules.ballsPerOver !== 0;
-      if (midOver) {
-        if (!payload.reason || payload.reason.trim().length < 5) {
-          throw new ApiError(
-            422,
-            "A mid-over bowler change requires a reason (injury or replacement).",
-          );
-        }
-      } else {
-        const lastBowler = pre.scoredDeliveries.at(-1)?.delivery.bowlerId;
+
+      const atOverBoundary = pre.overComplete || pre.legalBalls === 0;
+      if (atOverBoundary) {
+        const lastBowler =
+          pre.lastOverBowlerId ??
+          pre.scoredDeliveries.at(-1)?.delivery.bowlerId ??
+          null;
         if (
           !match.rules.allowConsecutiveOvers &&
           lastBowler &&
@@ -1351,17 +1418,16 @@ export async function changePlayers(
         ) {
           throw new ApiError(422, "A bowler cannot bowl consecutive overs.");
         }
-        if (match.rules.maxOversPerBowler !== null) {
-          const line = pre.bowling.find((b) => b.playerId === payload.bowlerId);
-          if (
-            line &&
-            line.legalBalls >= match.rules.maxOversPerBowler * match.rules.ballsPerOver
-          ) {
-            throw new ApiError(
-              422,
-              `The bowler has reached the ${match.rules.maxOversPerBowler}-over quota.`,
-            );
-          }
+      } else {
+        const currentBowler = pre.bowlerId ?? inningsRow.currentBowlerId;
+        if (payload.bowlerId === currentBowler) {
+          throw new ApiError(422, "That bowler is already bowling.");
+        }
+        if (!payload.reason || payload.reason.trim().length < 5) {
+          throw new ApiError(
+            422,
+            "A mid-over bowler change requires a reason (injury or replacement).",
+          );
         }
       }
     }
@@ -1375,6 +1441,11 @@ export async function changePlayers(
         updatedAt: new Date(),
       })
       .where(eq(innings.id, inningsRow.id));
+
+    await tx
+      .update(matches)
+      .set({ revision: match.revision + 1, updatedAt: new Date() })
+      .where(eq(matches.id, matchId));
 
     await audit(tx, {
       matchId,
@@ -1401,6 +1472,16 @@ export async function changePlayers(
       message: payload.bowlerId
         ? `Bowler changed${payload.reason ? `: ${payload.reason}` : ""}`
         : "Batting ends changed",
+      payload: {
+        strikerId: nextStriker,
+        nonStrikerId: nextNonStriker,
+        bowlerId: nextBowler,
+        // Signals that the persisted ends must win over the delivery log for
+        // the next ball (until a newer delivery is recorded).
+        changedEnds:
+          nextStriker !== derivedStriker ||
+          nextNonStriker !== derivedNonStriker,
+      },
       actorId: user.id,
     });
   });
