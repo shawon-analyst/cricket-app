@@ -18,8 +18,8 @@
 /dist/
 /dist-web/
 
-# generated Vercel function (npm run build:api)
-/api/
+# The bundled Vercel function is committed on purpose: Vercel validates the
+# `functions` glob before it runs `build:api`. The build regenerates it.
 
 # misc
 .DS_Store
