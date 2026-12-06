@@ -13,7 +13,7 @@ import { build } from "esbuild";
 import { existsSync, mkdirSync, statSync } from "node:fs";
 import path from "node:path";
 
-const outfile = path.join("api", "[...path].mjs");
+const outfile = path.join("api", "index.mjs");
 
 mkdirSync("api", { recursive: true });
 

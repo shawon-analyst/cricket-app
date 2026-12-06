@@ -41,7 +41,7 @@ async function main() {
 
   // Imported after the environment is set so config resolution matches Vercel.
   // The path is non-literal so `tsc` does not require the generated bundle.
-  const bundleUrl = pathToFileURL(path.resolve("api", "[...path].mjs")).href;
+  const bundleUrl = pathToFileURL(path.resolve("api", "index.mjs")).href;
   const { default: handler } = (await import(bundleUrl)) as {
     default: (
       request: import("node:http").IncomingMessage,
@@ -67,6 +67,14 @@ async function main() {
     assert.equal(healthBody.ok, true);
     assert.match(healthBody.database ?? "", /local libSQL/);
     assert.equal(health.headers.get("x-crease-cloud"), "local");
+
+    // Vercel rewrites `/api/*` to `/api?__path=*`; the adapter must restore it.
+    const rewritten = await fetch(`${base}/api?__path=auth/me`);
+    assert.equal(rewritten.status, 200, "rewritten path should route");
+    const rewrittenBody = (await rewritten.json()) as {
+      user?: unknown;
+    };
+    assert.equal(rewrittenBody.user, null);
 
     const email = `bundle-${Date.now()}@example.com`;
     const register = await fetch(`${base}/api/auth/register`, {

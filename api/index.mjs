@@ -3162,7 +3162,13 @@ function requestUrl(request) {
   const forwardedHost = request.headers["x-forwarded-host"];
   const proto = (Array.isArray(forwardedProto) ? forwardedProto[0] : forwardedProto) ?? "https";
   const host = (Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost) ?? request.headers.host ?? "localhost";
-  return `${proto}://${host}${request.url ?? "/api/health"}`;
+  const url = new URL(request.url ?? "/api/health", `${proto}://${host}`);
+  const rewritten = url.searchParams.get("__path");
+  if (rewritten !== null) {
+    url.pathname = `/api/${rewritten.replace(/^\/+/, "")}`;
+    url.searchParams.delete("__path");
+  }
+  return url.toString();
 }
 function requestHeaders(request) {
   const headers = new Headers();

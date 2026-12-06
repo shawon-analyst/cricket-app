@@ -19,7 +19,7 @@ same private match history on the **public web app** from any device.
 | UI | React 19, TypeScript, Vite, Tailwind CSS 4, Radix components |
 | Native persistence | SQLite through Rust `rusqlite` (WAL, foreign keys) |
 | Cloud database | Turso / libSQL |
-| Cloud API | Vercel Node function `api/[...path].mjs` (bundled from `server/vercel-entry.ts`) |
+| Cloud API | Vercel Node function `api/index.mjs` (bundled from `server/vercel-entry.ts`) |
 | Public web app | `web.html` → `src/web/main.tsx`, built to `dist-web/index.html` |
 | Scoring engine | Pure TypeScript (`src/cricket-engine`) |
 | Passwords | Argon2id (`hash-wasm` on the API, Rust natively) |
@@ -136,7 +136,7 @@ and [docs/CLOUD.md](./docs/CLOUD.md).
 3. Set `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` in the Vercel project.
 4. Run `npm run cloud:migrate` once against the production database.
 5. Deploy. Vercel runs `npm run build:vercel`, which emits the public app as
-   `dist-web/index.html` and bundles the API into `api/[...path].mjs`; `/api/*`
+   `dist-web/index.html` and bundles the API into `api/index.mjs`; `/api/*`
    is served by that function and every other route falls back to the web app.
 
 The native app points at the deployment with `VITE_CLOUD_API_URL`.
@@ -156,7 +156,7 @@ npm run web:selftest # real web bundle + cloud router, driven in Chromium
 The Playwright suite uses a throwaway `e2e.db`, registers accounts through the
 UI and exercises the same in-process router the packaged app uses. The cloud
 self-test runs the real API router against a temporary libSQL file, and the API
-bundle self-test runs the exact `api/[...path].mjs` artifact Vercel deploys.
+bundle self-test runs the exact `api/index.mjs` artifact Vercel deploys.
 
 ## Database and migrations
 
@@ -192,7 +192,7 @@ SELECTs only; the remote database is never modified.
 ## Architecture
 
 ```
-api/[...path].mjs      Generated Vercel catch-all (bundled by npm run build:api)
+api/index.mjs          Generated Vercel function (bundled by npm run build:api)
 server/
   vercel-entry.ts      Node request/response adapter; bundling entry point
   config.ts           Database/origin/session configuration

@@ -7,7 +7,7 @@
  *
  * This file is not deployed directly. `npm run build:api` bundles it (and all
  * of `server/` and the shared `src/` modules it imports) into
- * `api/[...path].mjs`, which is what Vercel executes. Bundling avoids Node's
+ * `api/index.mjs`, which is what Vercel executes. Bundling avoids Node's
  * ESM extension resolution failing on the extensionless relative imports that
  * TypeScript uses internally.
  */
@@ -29,7 +29,18 @@ function requestUrl(request: VercelRequest): string {
     (Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost) ??
     request.headers.host ??
     "localhost";
-  return `${proto}://${host}${request.url ?? "/api/health"}`;
+  const url = new URL(request.url ?? "/api/health", `${proto}://${host}`);
+
+  // `vercel.json` rewrites every `/api/*` request to `/api?__path=...` because
+  // standalone Vercel Functions only match one path segment reliably. Restore
+  // the original path (and keep any real query parameters) before routing.
+  const rewritten = url.searchParams.get("__path");
+  if (rewritten !== null) {
+    url.pathname = `/api/${rewritten.replace(/^\/+/, "")}`;
+    url.searchParams.delete("__path");
+  }
+
+  return url.toString();
 }
 
 function requestHeaders(request: VercelRequest): Headers {

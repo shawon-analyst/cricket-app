@@ -99,7 +99,7 @@ This preserves data created before cloud sign-in instead of resetting it.
    ```
 
 5. Deploy. Vercel runs `npm run build:vercel` and serves:
-   - `/api/*` through `api/[...path].mjs`, bundled from `server/vercel-entry.ts`
+   - `/api/*` through `api/index.mjs`, bundled from `server/vercel-entry.ts`
    - `/` and client routes through `dist-web/index.html` (built from `web.html`)
    - the native `dist/index.html` is only used by the Tauri bundle.
 

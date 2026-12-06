@@ -5,11 +5,15 @@
   "outputDirectory": "dist-web",
   "installCommand": "npm install",
   "functions": {
-    "api/**/*.mjs": {
+    "api/index.mjs": {
       "maxDuration": 10
     }
   },
   "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "/api?__path=$1"
+    },
     {
       "source": "/((?!api/|assets/|favicon\\.ico).*)",
       "destination": "/index.html"
