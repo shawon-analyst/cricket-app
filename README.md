@@ -153,6 +153,14 @@ npm run api:selftest  # bundle the Vercel function and exercise it over HTTP
 npm run web:selftest # real web bundle + cloud router, driven in Chromium
 ```
 
+Against a deployment (requires network access, creates and deletes throwaway
+accounts):
+
+```bash
+PROD_URL=https://your-app.vercel.app npm run prod:webcheck   # register/sign in in Chromium
+PROD_URL=https://your-app.vercel.app npm run prod:synccheck  # push on one device, pull on another
+```
+
 The Playwright suite uses a throwaway `e2e.db`, registers accounts through the
 UI and exercises the same in-process router the packaged app uses. The cloud
 self-test runs the real API router against a temporary libSQL file, and the API

@@ -30,6 +30,8 @@
     "cloud:server": "tsx scripts/cloud-server.ts",
     "cloud:selftest": "tsx scripts/cloud-selftest.ts",
     "web:selftest": "tsx scripts/web-selftest.ts",
+    "prod:webcheck": "tsx scripts/prod-web-selftest.ts",
+    "prod:synccheck": "tsx scripts/prod-sync-selftest.ts",
     "legacy:export": "tsx scripts/legacy-turso-export.ts",
     "legacy:import": "tsx scripts/import-legacy.ts",
     "legacy:reconcile": "tsx scripts/reconcile-legacy.ts"

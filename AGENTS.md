@@ -65,6 +65,8 @@ npm run cloud:migrate  # apply schema to the cloud database
 npm run cloud:selftest # API + account isolation test
 npm run api:selftest   # bundle the Vercel function and exercise it over HTTP
 npm run web:selftest   # real web bundle + cloud API in Chromium
+npm run prod:webcheck  # optional: register/sign in against a deployment
+npm run prod:synccheck # optional: push on one device, pull on another
 npm run tauri:dev      # native desktop shell (requires Rust toolchain)
 npm run tauri:build    # native installers
 ```
