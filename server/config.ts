@@ -75,6 +75,17 @@ export function getCloudConfig(env: Env = process.env): CloudConfig {
     );
   }
 
+  // `.env.example` values are documentation, not configuration. Reject them
+  // explicitly so a copied template can never silently reach production.
+  if (
+    rawUrl.includes("your-database.turso.io") ||
+    tursoToken === "your-turso-token"
+  ) {
+    throw new CloudConfigError(
+      "The cloud database is still using the placeholder values from .env.example. Replace TURSO_DATABASE_URL and TURSO_AUTH_TOKEN with real credentials.",
+    );
+  }
+
   let mode: CloudDatabaseMode;
   if (LOCAL_SCHEME.test(rawUrl)) {
     mode = "local";

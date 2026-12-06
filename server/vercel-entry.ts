@@ -1,19 +1,19 @@
 /**
  * Vercel Node.js entry point for the CREASE cloud API.
  *
- * Vercel routes every `/api/*` request to this catch-all function. The adapter
- * converts the Node request into a standard Fetch `Request`, runs the same
- * router used by the local test server, and writes the Fetch response back.
+ * Vercel routes every `/api/*` request to this function. The adapter converts
+ * the Node request into a standard Fetch `Request`, runs the same router used
+ * by the local test server, and writes the Fetch response back.
+ *
+ * This file is not deployed directly. `npm run build:api` bundles it (and all
+ * of `server/` and the shared `src/` modules it imports) into
+ * `api/[...path].mjs`, which is what Vercel executes. Bundling avoids Node's
+ * ESM extension resolution failing on the extensionless relative imports that
+ * TypeScript uses internally.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import { handleCloudRequest } from "../server/router";
-
-export const config = {
-  api: {
-    bodyParser: false,
-  },
-};
+import { handleCloudRequest } from "./router";
 
 interface VercelRequest extends IncomingMessage {
   query?: { path?: string | string[] };

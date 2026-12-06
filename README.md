@@ -19,7 +19,7 @@ same private match history on the **public web app** from any device.
 | UI | React 19, TypeScript, Vite, Tailwind CSS 4, Radix components |
 | Native persistence | SQLite through Rust `rusqlite` (WAL, foreign keys) |
 | Cloud database | Turso / libSQL |
-| Cloud API | Vercel Node function at `api/[...path].ts` |
+| Cloud API | Vercel Node function `api/[...path].mjs` (bundled from `server/vercel-entry.ts`) |
 | Public web app | `web.html` → `src/web/main.tsx`, built to `dist-web/index.html` |
 | Scoring engine | Pure TypeScript (`src/cricket-engine`) |
 | Passwords | Argon2id (`hash-wasm` on the API, Rust natively) |
@@ -135,9 +135,9 @@ and [docs/CLOUD.md](./docs/CLOUD.md).
 2. Import the repository into Vercel.
 3. Set `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` in the Vercel project.
 4. Run `npm run cloud:migrate` once against the production database.
-5. Deploy. Vercel runs `npm run build:web`, which emits the public app as
-   `dist-web/index.html`; `/api/*` is served by the catch-all function and every
-   other route falls back to the web app.
+5. Deploy. Vercel runs `npm run build:vercel`, which emits the public app as
+   `dist-web/index.html` and bundles the API into `api/[...path].mjs`; `/api/*`
+   is served by that function and every other route falls back to the web app.
 
 The native app points at the deployment with `VITE_CLOUD_API_URL`.
 
@@ -149,12 +149,14 @@ npm run lint
 npm test             # Vitest: engine, rules, stats, local sync
 npm run test:e2e     # build + Playwright against the local preview
 npm run cloud:selftest
+npm run api:selftest  # bundle the Vercel function and exercise it over HTTP
 npm run web:selftest # real web bundle + cloud router, driven in Chromium
 ```
 
 The Playwright suite uses a throwaway `e2e.db`, registers accounts through the
 UI and exercises the same in-process router the packaged app uses. The cloud
-self-test runs the real API router against a temporary libSQL file.
+self-test runs the real API router against a temporary libSQL file, and the API
+bundle self-test runs the exact `api/[...path].mjs` artifact Vercel deploys.
 
 ## Database and migrations
 
@@ -172,8 +174,9 @@ every score, so corrections and voids always recompute aggregates from the log.
 
 ## Legacy Turso import
 
-The original production database is read only. Export and reconcile it before
-importing:
+The legacy database can be exported, reconciled and then imported into the
+configured cloud database. The export script only issues SELECTs; migrations and
+imports write to the configured `TURSO_DATABASE_URL`.
 
 ```bash
 # .env.local: TURSO_DATABASE_URL=...  TURSO_AUTH_TOKEN=...
@@ -189,8 +192,9 @@ SELECTs only; the remote database is never modified.
 ## Architecture
 
 ```
-api/[...path].ts      Vercel catch-all → server/router.ts
+api/[...path].mjs      Generated Vercel catch-all (bundled by npm run build:api)
 server/
+  vercel-entry.ts      Node request/response adapter; bundling entry point
   config.ts           Database/origin/session configuration
   db.ts               Turso/libSQL connection
   auth.ts             Registration, login, sessions, account changes

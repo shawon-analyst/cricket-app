@@ -18,6 +18,9 @@
 /dist/
 /dist-web/
 
+# generated Vercel function (npm run build:api)
+/api/
+
 # misc
 .DS_Store
 *.pem
@@ -59,3 +62,6 @@ yarn-error.log*
 
 # typescript
 *.tsbuildinfo
+
+.vercel
+.env*

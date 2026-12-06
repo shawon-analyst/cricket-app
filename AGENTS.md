@@ -63,6 +63,7 @@ npm run test:e2e       # vite build + Playwright against preview
 npm run cloud:server   # local cloud API (libSQL file)
 npm run cloud:migrate  # apply schema to the cloud database
 npm run cloud:selftest # API + account isolation test
+npm run api:selftest   # bundle the Vercel function and exercise it over HTTP
 npm run web:selftest   # real web bundle + cloud API in Chromium
 npm run tauri:dev      # native desktop shell (requires Rust toolchain)
 npm run tauri:build    # native installers
@@ -92,6 +93,7 @@ and private app storage on Android/iOS.
 ## Verification before finishing
 
 Run `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:e2e`,
-`npm run cloud:selftest`, and `npm run web:selftest`. Native installers require
-Rust/MSVC (Windows) or the Android SDK/NDK; they cannot be produced on a machine
-without those toolchains. Never commit `.env.local` or real credentials.
+`npm run cloud:selftest`, `npm run api:selftest`, and `npm run web:selftest`.
+Native installers require Rust/MSVC (Windows) or the Android SDK/NDK; they cannot
+be produced on a machine without those toolchains. Never commit `.env.local` or
+real credentials.

@@ -98,10 +98,14 @@ This preserves data created before cloud sign-in instead of resetting it.
    npm run cloud:migrate
    ```
 
-5. Deploy. Vercel serves:
-   - `/api/*` through `api/[...path].ts`
+5. Deploy. Vercel runs `npm run build:vercel` and serves:
+   - `/api/*` through `api/[...path].mjs`, bundled from `server/vercel-entry.ts`
    - `/` and client routes through `dist-web/index.html` (built from `web.html`)
    - the native `dist/index.html` is only used by the Tauri bundle.
+
+   The API bundle is generated during the build; it inlines `server/` and the
+   shared `src/` modules so Node never has to resolve extensionless TypeScript
+   imports at runtime.
 
 6. Build the native app with `VITE_CLOUD_API_URL=https://your-app.vercel.app`.
 
@@ -114,6 +118,7 @@ DATABASE_URL=file:./cloud.db
 npm run cloud:migrate
 npm run cloud:server       # http://127.0.0.1:8787
 npm run cloud:selftest     # temp DB, no network
+npm run api:selftest       # bundle the Vercel function and exercise it over HTTP
 npm run web:selftest       # builds the real web app and drives it in Chromium
 ```
 
