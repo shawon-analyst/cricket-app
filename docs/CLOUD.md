@@ -100,8 +100,8 @@ This preserves data created before cloud sign-in instead of resetting it.
 
 5. Deploy. Vercel serves:
    - `/api/*` through `api/[...path].ts`
-   - `/` and client routes through `web.html`
-   - the native-style `index.html` is still built for the Tauri bundle.
+   - `/` and client routes through `dist-web/index.html` (built from `web.html`)
+   - the native `dist/index.html` is only used by the Tauri bundle.
 
 6. Build the native app with `VITE_CLOUD_API_URL=https://your-app.vercel.app`.
 
