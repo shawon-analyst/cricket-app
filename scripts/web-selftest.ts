@@ -1,7 +1,7 @@
 /**
  * End-to-end smoke test for the public web app + cloud API.
  *
- * This builds the real `web.html` bundle in web mode, serves `dist/` and the
+ * This builds the real `web.html` bundle in web mode, serves `dist-web/` and the
  * real cloud router from one origin (exactly like Vercel does), and drives a
  * headless Chromium through registration, private history, cross-account
  * isolation and re-login.
@@ -10,11 +10,11 @@
  *   npm run web:selftest
  *
  * No network or production credentials are used. The build is written to
- * `dist-web-selftest/` so it never overwrites a native `dist/`.
+ * `dist-web/` (git-ignored), never a native `dist/`.
  */
 import assert from "node:assert/strict";
 import { execSync } from "node:child_process";
-import { createReadStream, existsSync, mkdtempSync, renameSync, rmSync, statSync } from "node:fs";
+import { createReadStream, existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -23,7 +23,7 @@ import path from "node:path";
 import { chromium, type Browser, type Page } from "@playwright/test";
 
 const root = process.cwd();
-const outDir = path.join(root, "dist-web-selftest");
+const outDir = path.join(root, "dist-web");
 const temp = mkdtempSync(path.join(tmpdir(), "crease-web-"));
 const dbPath = path.join(temp, "cloud.db").replace(/\\/g, "/");
 
@@ -55,7 +55,7 @@ function serveStatic(
   pathname: string,
   response: ServerResponse,
 ): boolean {
-  const candidate = pathname === "/" ? "/web.html" : pathname;
+  const candidate = pathname === "/" ? "/index.html" : pathname;
   const file = path.join(outDir, candidate.replace(/^\/+/, ""));
   const resolved = path.resolve(file);
   if (!resolved.startsWith(path.resolve(outDir))) return false;
@@ -71,20 +71,15 @@ function serveStatic(
 
 async function main() {
   console.log("Building the web bundle in web mode…");
-  execSync("npx vite build", {
+  execSync("npm run build:web", {
     cwd: root,
     stdio: "inherit",
     shell: process.platform === "win32" ? "cmd.exe" : "/bin/sh",
     env: {
       ...process.env,
-      VITE_APP_MODE: "web",
       VITE_CLOUD_API_URL: "",
     },
   });
-  // Vite always writes to `dist`; move it aside so native builds are untouched.
-  const dist = path.join(root, "dist");
-  rmSync(outDir, { recursive: true, force: true });
-  renameSync(dist, outDir);
 
   const { createClient } = await import("@libsql/client");
   const migrate = await import("../server/migrate");
@@ -143,7 +138,7 @@ async function main() {
     }
     if (serveStatic(url.pathname, response)) return;
     // SPA fallback, matching the Vercel rewrite.
-    if (serveStatic("/web.html", response)) return;
+    if (serveStatic("/index.html", response)) return;
     response.writeHead(404);
     response.end("Not found");
   });

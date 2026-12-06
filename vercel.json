@@ -1,8 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "buildCommand": "npm run build",
-  "outputDirectory": "dist",
+  "buildCommand": "npm run build:web",
+  "outputDirectory": "dist-web",
   "installCommand": "npm install",
   "functions": {
     "api/[...path].ts": {
@@ -12,8 +12,8 @@
   },
   "rewrites": [
     {
-      "source": "/((?!api/|assets/|favicon\\.ico|web\\.html|index\\.html).*)",
-      "destination": "/web.html"
+      "source": "/((?!api/|assets/|favicon\\.ico).*)",
+      "destination": "/index.html"
     }
   ],
   "headers": [

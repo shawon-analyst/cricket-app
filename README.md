@@ -20,7 +20,7 @@ same private match history on the **public web app** from any device.
 | Native persistence | SQLite through Rust `rusqlite` (WAL, foreign keys) |
 | Cloud database | Turso / libSQL |
 | Cloud API | Vercel Node function at `api/[...path].ts` |
-| Public web app | `web.html` → `src/web/main.tsx` (Vercel) |
+| Public web app | `web.html` → `src/web/main.tsx`, built to `dist-web/index.html` |
 | Scoring engine | Pure TypeScript (`src/cricket-engine`) |
 | Passwords | Argon2id (`hash-wasm` on the API, Rust natively) |
 | Migrations | Drizzle-generated SQL embedded in the bundle |
@@ -135,8 +135,9 @@ and [docs/CLOUD.md](./docs/CLOUD.md).
 2. Import the repository into Vercel.
 3. Set `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` in the Vercel project.
 4. Run `npm run cloud:migrate` once against the production database.
-5. Deploy. Vercel builds `index.html` and `web.html`; `/api/*` is served by the
-   catch-all function and every other route falls back to the web app.
+5. Deploy. Vercel runs `npm run build:web`, which emits the public app as
+   `dist-web/index.html`; `/api/*` is served by the catch-all function and every
+   other route falls back to the web app.
 
 The native app points at the deployment with `VITE_CLOUD_API_URL`.
 
