@@ -1,4 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
 
@@ -55,8 +55,10 @@ export function localDbPlugin(): Plugin {
   let database: DatabaseSync | null = null;
   let tail: Promise<unknown> = Promise.resolve();
 
-  function getDatabase(): DatabaseSync {
+  async function getDatabase(): Promise<DatabaseSync> {
     if (!database) {
+      // Loaded lazily so a production build (Vercel) never needs `node:sqlite`.
+      const { DatabaseSync } = await import("node:sqlite");
       const configured = process.env.CREASE_WEB_DB ?? "./crease-web.db";
       const path = configured.startsWith("file:")
         ? configured.slice("file:".length)
@@ -80,7 +82,7 @@ export function localDbPlugin(): Plugin {
   }
 
   async function execute(body: DbRequest) {
-    const db = getDatabase();
+    const db = await getDatabase();
     const statement = db.prepare(body.sql);
     const params = normaliseParams(body.params) as never[];
     const rows = statement.all(...params) as Record<string, unknown>[];

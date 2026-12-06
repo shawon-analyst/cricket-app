@@ -7,8 +7,8 @@ import {
   type InningsComputation,
   type MatchResult,
   type NextInningsSetup,
-} from "@/cricket-engine";
-import { db } from "@/lib/db";
+} from "../cricket-engine";
+import { db as localDb } from "../lib/db";
 import {
   deliveries,
   innings,
@@ -16,15 +16,16 @@ import {
   matchPlayers,
   matches,
   matchTeams,
-} from "@/lib/db/schema";
+} from "../lib/db/schema";
 import type {
+  Database,
   DeliveryRow,
   InningsRow,
   MatchEventRow,
   MatchPlayerRow,
   MatchRow,
   MatchTeamRow,
-} from "@/lib/db/types";
+} from "../lib/db/types";
 import { computeAllInnings, inningsWithEndsOverride } from "./match-compute";
 
 export type InningsStateDTO = InningsRow & {
@@ -53,7 +54,9 @@ export interface MatchState {
 export async function loadMatchState(
   matchKey: string,
   options: { includeEvents?: boolean; shareCodeOnly?: boolean } = {},
+  database: Database = localDb,
 ): Promise<MatchState | null> {
+  const db = database;
   const matchRows = await db
     .select()
     .from(matches)

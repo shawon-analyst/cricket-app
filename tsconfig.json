@@ -21,6 +21,6 @@
       "next/navigation": ["./src/lib/next/navigation.ts"]
     }
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "tests/**/*.ts", "vite/**/*.ts", "scripts/**/*.ts", "*.ts"],
+  "include": ["src/**/*.ts", "src/**/*.tsx", "tests/**/*.ts", "vite/**/*.ts", "scripts/**/*.ts", "server/**/*.ts", "api/**/*.ts", "*.ts"],
   "exclude": ["node_modules", "dist", "src-tauri"]
 }

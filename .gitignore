@@ -16,6 +16,7 @@
 # production
 /build
 /dist/
+/dist-web-selftest/
 
 # misc
 .DS_Store

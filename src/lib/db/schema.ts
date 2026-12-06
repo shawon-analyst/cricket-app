@@ -24,6 +24,18 @@ const updatedAt = () =>
     .$defaultFn(() => new Date())
     .$onUpdateFn(() => new Date());
 
+/**
+ * Timestamp for tables that predate row-level sync. The SQL default lets the
+ * additive migration backfill existing rows safely, while new rows still get a
+ * real value from the client-side default.
+ */
+const syncUpdatedAt = () =>
+  integer("updated_at", { mode: "timestamp_ms" })
+    .notNull()
+    .default(sql`0`)
+    .$defaultFn(() => new Date())
+    .$onUpdateFn(() => new Date());
+
 /* -------------------------------------------------------------------------- */
 /*                                   Users                                    */
 /* -------------------------------------------------------------------------- */
@@ -243,6 +255,7 @@ export const matchTeams = sqliteTable(
     primaryColor: text("primary_color").notNull(),
     secondaryColor: text("secondary_color").notNull(),
     createdAt: createdAt(),
+    updatedAt: syncUpdatedAt(),
   },
   (table) => [
     uniqueIndex("cricket_match_teams_side_uq").on(table.matchId, table.side),
@@ -287,6 +300,7 @@ export const matchPlayers = sqliteTable(
       .notNull()
       .default(true),
     createdAt: createdAt(),
+    updatedAt: syncUpdatedAt(),
   },
   (table) => [
     uniqueIndex("cricket_match_players_player_uq").on(
@@ -513,6 +527,7 @@ export const matchEvents = sqliteTable(
       onDelete: "set null",
     }),
     createdAt: createdAt(),
+    updatedAt: syncUpdatedAt(),
   },
   (table) => [index("cricket_match_events_match_idx").on(table.matchId)],
 );
@@ -534,6 +549,7 @@ export const auditLogs = sqliteTable(
     before: text("before", { mode: "json" }).$type<Record<string, unknown>>(),
     after: text("after", { mode: "json" }).$type<Record<string, unknown>>(),
     createdAt: createdAt(),
+    updatedAt: syncUpdatedAt(),
   },
   (table) => [
     index("cricket_audit_logs_match_idx").on(table.matchId),
@@ -556,6 +572,7 @@ export const matchPermissions = sqliteTable(
       .references(() => users.id, { onDelete: "cascade" }),
     role: text("role").$type<"owner" | "scorer" | "viewer">().notNull(),
     createdAt: createdAt(),
+    updatedAt: syncUpdatedAt(),
   },
   (table) => [
     uniqueIndex("cricket_match_permissions_uq").on(
@@ -563,6 +580,64 @@ export const matchPermissions = sqliteTable(
       table.userId,
     ),
     index("cricket_match_permissions_user_idx").on(table.userId),
+  ],
+);
+
+/* -------------------------------------------------------------------------- */
+/*                              Cloud sync state                              */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * One row per device. It records the last successful push/pull so the UI can
+ * show whether the local workspace is fully mirrored to the cloud.
+ */
+export const syncState = sqliteTable(
+  "cricket_sync_state",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id"),
+    deviceId: text("device_id").notNull(),
+    lastSyncedAt: integer("last_synced_at", { mode: "timestamp_ms" }),
+    lastAttemptAt: integer("last_attempt_at", { mode: "timestamp_ms" }),
+    status: text("status")
+      .$type<"idle" | "syncing" | "synced" | "offline" | "error">()
+      .notNull()
+      .default("idle"),
+    message: text("message"),
+    pendingCount: integer("pending_count").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [index("cricket_sync_state_user_idx").on(table.userId)],
+);
+
+/**
+ * Durable queue of scoring operations performed while offline. The operation
+ * payload is retained for audit and for a future per-operation replay; the
+ * snapshot push is what currently moves the resulting rows to Turso.
+ */
+export const syncQueue = sqliteTable(
+  "cricket_sync_queue",
+  {
+    id: id(),
+    userId: text("user_id"),
+    method: text("method").notNull(),
+    path: text("path").notNull(),
+    entity: text("entity"),
+    entityId: text("entity_id"),
+    payload: text("payload", { mode: "json" }).$type<Record<string, unknown>>(),
+    status: text("status")
+      .$type<"pending" | "synced" | "failed">()
+      .notNull()
+      .default("pending"),
+    attempts: integer("attempts").notNull().default(0),
+    lastError: text("last_error"),
+    createdAt: createdAt(),
+    syncedAt: integer("synced_at", { mode: "timestamp_ms" }),
+  },
+  (table) => [
+    index("cricket_sync_queue_status_idx").on(table.status, table.createdAt),
+    index("cricket_sync_queue_user_idx").on(table.userId),
   ],
 );
 
@@ -639,6 +714,8 @@ export const schema = {
   matchEvents,
   auditLogs,
   matchPermissions,
+  syncState,
+  syncQueue,
 };
 
 export const SQL_TABLES = sql`select name from sqlite_master where type = 'table' and name like 'cricket\_%' escape '\\' order by name`;

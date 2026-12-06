@@ -14,9 +14,11 @@ import type { MatchState } from "@/services/match-state";
 export function PublicLive({
   initialState,
   shareCode,
+  fetchState,
 }: {
   initialState: MatchState;
   shareCode: string;
+  fetchState?: (shareCode: string) => Promise<MatchState>;
 }) {
   const [state, setState] = React.useState(initialState);
   const [connected, setConnected] = React.useState(true);
@@ -24,20 +26,22 @@ export function PublicLive({
 
   const refresh = React.useCallback(async () => {
     try {
-      const result = await apiFetch<{ state: MatchState }>(
-        `/api/public/matches/${shareCode}`,
-      );
+      const result = fetchState
+        ? await fetchState(shareCode)
+        : (
+            await apiFetch<{ state: MatchState }>(
+              `/api/public/matches/${shareCode}`,
+            )
+          ).state;
       setState((previous) =>
-        result.state.match.revision >= previous.match.revision
-          ? result.state
-          : previous,
+        result.match.revision >= previous.match.revision ? result : previous,
       );
       setConnected(true);
       setUpdatedAt(new Date());
     } catch {
       setConnected(false);
     }
-  }, [shareCode]);
+  }, [shareCode, fetchState]);
 
   React.useEffect(() => {
     const timer = window.setInterval(() => {

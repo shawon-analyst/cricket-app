@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
-import { db } from "@/lib/db";
+import { db as localDb } from "../lib/db";
 import {
   deliveries,
   innings,
@@ -8,9 +8,9 @@ import {
   matchTeams,
   players,
   teams,
-} from "@/lib/db/schema";
-import type { SessionUser } from "@/lib/auth/session";
-import type { MatchRow, MatchTeamRow } from "@/lib/db/types";
+} from "../lib/db/schema";
+import type { SessionUser } from "../lib/auth/session";
+import type { Database, MatchRow, MatchTeamRow } from "../lib/db/types";
 
 export interface MatchListRow {
   match: MatchRow;
@@ -28,7 +28,9 @@ export interface MatchListRow {
 export async function listMatchesForUser(
   user: SessionUser,
   options: { includeArchived?: boolean; publicOnly?: boolean } = {},
+  database: Database = localDb,
 ): Promise<MatchListRow[]> {
+  const db = database;
   const filters = [eq(matches.createdBy, user.id)];
   if (!options.includeArchived) filters.push(ne(matches.status, "archived"));
   if (options.publicOnly) {
@@ -76,8 +78,12 @@ export async function listMatchesForUser(
   });
 }
 
-export async function dashboardMetrics(user: SessionUser) {
-  const rows = await listMatchesForUser(user, { includeArchived: true });
+export async function dashboardMetrics(
+  user: SessionUser,
+  database: Database = localDb,
+) {
+  const db = database;
+  const rows = await listMatchesForUser(user, { includeArchived: true }, database);
   const [teamCount, playerCount, squadCount, aggregates] = await Promise.all([
     db
       .select({ id: teams.id })

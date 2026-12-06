@@ -125,6 +125,14 @@ export async function localApiFetch(
 export function installLocalApi(): void {
   if (typeof window === "undefined") return;
   const nativeFetch = window.fetch.bind(window);
+  const sameOrigin = (url: string): boolean => {
+    if (!/^https?:\/\//i.test(url)) return true;
+    try {
+      return new URL(url).origin === window.location.origin;
+    } catch {
+      return false;
+    }
+  };
   window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     const url =
       typeof input === "string"
@@ -135,7 +143,9 @@ export function installLocalApi(): void {
     const path = url.startsWith("http")
       ? new URL(url).pathname
       : url.split("?")[0];
-    if (path.startsWith("/api/")) {
+    // Absolute cloud URLs (auth, sync) must reach the network. Only same-origin
+    // /api/* calls are dispatched to the in-process router.
+    if (path.startsWith("/api/") && sameOrigin(url)) {
       return localApiFetch(input, init);
     }
     return nativeFetch(input, init);

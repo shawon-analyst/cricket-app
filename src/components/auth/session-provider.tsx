@@ -9,6 +9,8 @@ import {
   SESSION_EVENT,
   type SessionUser,
 } from "@/lib/auth/session";
+import { isCloudAuthEnabled } from "@/lib/cloud/config";
+import { restoreCloudIdentity } from "@/lib/cloud/identity";
 import { REFRESH_EVENT } from "@/lib/next/navigation";
 
 interface SessionContextValue {
@@ -22,22 +24,35 @@ const SessionContext = React.createContext<SessionContextValue | null>(null);
 export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = React.useState<SessionUser | null>(null);
   const [loading, setLoading] = React.useState(true);
+  const inFlight = React.useRef<Promise<void> | null>(null);
 
   const refresh = React.useCallback(async () => {
-    try {
-      // Prefer the local API so the session is resolved exactly as the
-      // application routes expect.
-      const result = await apiFetch<{ user: SessionUser | null }>("/api/auth/me");
-      setUser(result.user ?? (await getCurrentUser()));
-    } catch {
-      setUser(await getCurrentUser().catch(() => null));
-    } finally {
-      setLoading(false);
-    }
+    if (inFlight.current) return inFlight.current;
+    const run = (async () => {
+      try {
+        if (isCloudAuthEnabled()) {
+          // The cloud account is canonical. The local session mirrors it so the
+          // in-process API keeps working offline.
+          setUser(await restoreCloudIdentity());
+          return;
+        }
+        // Local preview: prefer the local API so the session is resolved
+        // exactly as the application routes expect.
+        const result = await apiFetch<{ user: SessionUser | null }>("/api/auth/me");
+        setUser(result.user ?? (await getCurrentUser()));
+      } catch {
+        setUser(await getCurrentUser().catch(() => null));
+      } finally {
+        setLoading(false);
+      }
+    })();
+    inFlight.current = run.finally(() => {
+      inFlight.current = null;
+    });
+    return inFlight.current;
   }, []);
 
   React.useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial session probe
     void refresh();
     const onChange = () => void refresh();
     window.addEventListener(SESSION_EVENT, onChange);

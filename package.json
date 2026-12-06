@@ -22,8 +22,13 @@
     "db:migrate": "tsx scripts/migrate.ts",
     "db:inspect": "tsx scripts/inspect-db.ts",
     "db:clear": "tsx scripts/clear-data.ts",
+    "cloud:migrate": "tsx scripts/cloud-migrate.ts",
+    "cloud:server": "tsx scripts/cloud-server.ts",
+    "cloud:selftest": "tsx scripts/cloud-selftest.ts",
+    "web:selftest": "tsx scripts/web-selftest.ts",
     "legacy:export": "tsx scripts/legacy-turso-export.ts",
-    "legacy:import": "tsx scripts/import-legacy.ts"
+    "legacy:import": "tsx scripts/import-legacy.ts",
+    "legacy:reconcile": "tsx scripts/reconcile-legacy.ts"
   },
   "dependencies": {
     "@fontsource/geist-mono": "^5.3.0",

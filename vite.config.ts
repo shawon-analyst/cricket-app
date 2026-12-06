@@ -32,6 +32,12 @@ export default defineConfig(({ mode }) => ({
     outDir: "dist",
     target: "es2022",
     sourcemap: false,
+    rollupOptions: {
+      input: {
+        main: path.resolve(import.meta.dirname, "index.html"),
+        web: path.resolve(import.meta.dirname, "web.html"),
+      },
+    },
   },
   test: {
     include: ["src/**/*.test.ts", "tests/unit/**/*.test.ts"],

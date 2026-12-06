@@ -19,6 +19,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { apiFetch, errorMessage } from "@/lib/client-api";
+import { isCloudAuthEnabled } from "@/lib/cloud/config";
+import { signInWithCloud } from "@/lib/cloud/identity";
 
 const formSchema = z.object({
   email: z.email("Enter a valid email address."),
@@ -43,6 +45,16 @@ export function LoginForm() {
   async function onSubmit(values: FormValues) {
     setSubmitting(true);
     try {
+      if (isCloudAuthEnabled()) {
+        const { user, sync } = await signInWithCloud(values);
+        toast.success(`Welcome back, ${user.name.split(" ")[0]}`);
+        if (sync?.status === "error") {
+          toast.warning("Signed in. Your matches will sync when you are back online.");
+        }
+        router.replace("/dashboard");
+        router.refresh();
+        return;
+      }
       const result = await apiFetch<{ user: { name: string } }>("/api/auth/login", {
         method: "POST",
         body: JSON.stringify(values),

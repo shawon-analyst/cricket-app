@@ -15,6 +15,10 @@
 
 export type DbMethod = "run" | "all" | "values" | "get";
 
+import { isTauriRuntime } from "@/lib/runtime";
+
+export { isTauriRuntime };
+
 export interface DbResult {
   rows: unknown[];
 }
@@ -24,15 +28,6 @@ export type RawDbExecutor = (
   params: unknown[],
   method: DbMethod,
 ) => Promise<DbResult>;
-
-export function isTauriRuntime(): boolean {
-  if (typeof window === "undefined") return false;
-  const candidate = window as unknown as {
-    __TAURI_INTERNALS__?: unknown;
-    __TAURI__?: unknown;
-  };
-  return Boolean(candidate.__TAURI_INTERNALS__ ?? candidate.__TAURI__);
-}
 
 function normaliseParam(value: unknown): unknown {
   if (value === undefined) return null;

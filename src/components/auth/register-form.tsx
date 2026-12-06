@@ -20,6 +20,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { apiFetch, errorMessage } from "@/lib/client-api";
+import { isCloudAuthEnabled } from "@/lib/cloud/config";
+import { registerWithCloud } from "@/lib/cloud/identity";
 
 const formSchema = z
   .object({
@@ -88,6 +90,16 @@ export function RegisterForm() {
   async function onSubmit(values: FormValues) {
     setSubmitting(true);
     try {
+      if (isCloudAuthEnabled()) {
+        const { user, sync } = await registerWithCloud(values);
+        toast.success(`Welcome, ${user.name.split(" ")[0]}`);
+        if (sync?.status === "error") {
+          toast.warning("Account created. Your matches will sync when you are back online.");
+        }
+        router.replace("/dashboard");
+        router.refresh();
+        return;
+      }
       const result = await apiFetch<{ user: { name: string } }>(
         "/api/auth/register",
         {

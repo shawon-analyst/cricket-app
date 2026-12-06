@@ -69,5 +69,26 @@ export const MIGRATIONS: EmbeddedMigration[] = [
       "CREATE INDEX `cricket_teams_created_by_idx` ON `cricket_teams` (`created_by`);",
       "UPDATE `cricket_players` SET `created_by` = (SELECT `created_by` FROM `cricket_teams` WHERE `cricket_teams`.`id` = `cricket_players`.`team_id`) WHERE `created_by` IS NULL;"
     ]
+  },
+  {
+    "tag": "0003_gorgeous_brother_voodoo",
+    "when": 1796490989059,
+    "statements": [
+      "CREATE TABLE `cricket_sync_queue` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`user_id` text,\n\t`method` text NOT NULL,\n\t`path` text NOT NULL,\n\t`entity` text,\n\t`entity_id` text,\n\t`payload` text,\n\t`status` text DEFAULT 'pending' NOT NULL,\n\t`attempts` integer DEFAULT 0 NOT NULL,\n\t`last_error` text,\n\t`created_at` integer NOT NULL,\n\t`synced_at` integer\n);",
+      "CREATE INDEX `cricket_sync_queue_status_idx` ON `cricket_sync_queue` (`status`,`created_at`);",
+      "CREATE INDEX `cricket_sync_queue_user_idx` ON `cricket_sync_queue` (`user_id`);",
+      "CREATE TABLE `cricket_sync_state` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`user_id` text,\n\t`device_id` text NOT NULL,\n\t`last_synced_at` integer,\n\t`last_attempt_at` integer,\n\t`status` text DEFAULT 'idle' NOT NULL,\n\t`message` text,\n\t`pending_count` integer DEFAULT 0 NOT NULL,\n\t`created_at` integer NOT NULL,\n\t`updated_at` integer NOT NULL\n);",
+      "CREATE INDEX `cricket_sync_state_user_idx` ON `cricket_sync_state` (`user_id`);",
+      "ALTER TABLE `cricket_audit_logs` ADD `updated_at` integer DEFAULT 0 NOT NULL;",
+      "ALTER TABLE `cricket_match_events` ADD `updated_at` integer DEFAULT 0 NOT NULL;",
+      "ALTER TABLE `cricket_match_permissions` ADD `updated_at` integer DEFAULT 0 NOT NULL;",
+      "ALTER TABLE `cricket_match_players` ADD `updated_at` integer DEFAULT 0 NOT NULL;",
+      "ALTER TABLE `cricket_match_teams` ADD `updated_at` integer DEFAULT 0 NOT NULL;",
+      "UPDATE `cricket_audit_logs` SET `updated_at` = `created_at` WHERE `updated_at` = 0;",
+      "UPDATE `cricket_match_events` SET `updated_at` = `created_at` WHERE `updated_at` = 0;",
+      "UPDATE `cricket_match_permissions` SET `updated_at` = `created_at` WHERE `updated_at` = 0;",
+      "UPDATE `cricket_match_players` SET `updated_at` = `created_at` WHERE `updated_at` = 0;",
+      "UPDATE `cricket_match_teams` SET `updated_at` = `created_at` WHERE `updated_at` = 0;"
+    ]
   }
 ];

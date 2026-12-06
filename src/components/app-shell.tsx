@@ -32,6 +32,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { cn, initials } from "@/lib/utils";
 import type { SessionUser } from "@/lib/auth/session";
+import { isCloudAuthEnabled } from "@/lib/cloud/config";
+import { signOutOfCloud } from "@/lib/cloud/identity";
 
 const NAV = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -129,7 +131,11 @@ export function AppShell({
   async function signOut() {
     setSigningOut(true);
     try {
-      await fetch("/api/auth/logout", { method: "POST" });
+      if (isCloudAuthEnabled()) {
+        await signOutOfCloud();
+      } else {
+        await fetch("/api/auth/logout", { method: "POST" });
+      }
       router.replace("/login");
       router.refresh();
     } catch {

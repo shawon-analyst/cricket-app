@@ -4,14 +4,14 @@ import {
   type EngineDelivery,
   type InningsComputation,
   type InningsCompletionReason,
-} from "@/cricket-engine";
+} from "../cricket-engine";
 import type {
   DeliveryRow,
   InningsRow,
   MatchEventRow,
   MatchPlayerRow,
   MatchRow,
-} from "@/lib/db/types";
+} from "../lib/db/types";
 
 export interface ComputedInnings {
   row: InningsRow;

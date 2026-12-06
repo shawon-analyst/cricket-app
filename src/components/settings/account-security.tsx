@@ -19,6 +19,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { apiFetch, errorMessage } from "@/lib/client-api";
 import { SESSION_EVENT } from "@/lib/auth/session";
+import { isCloudAuthEnabled } from "@/lib/cloud/config";
+import { cloudChangePassword, cloudDeleteAccount } from "@/lib/cloud/client";
 
 export function AccountSecurity() {
   const navigate = useNavigate();
@@ -39,10 +41,14 @@ export function AccountSecurity() {
     }
     setBusy(true);
     try {
-      await apiFetch("/api/auth/password", {
-        method: "POST",
-        body: JSON.stringify({ currentPassword, newPassword }),
-      });
+      if (isCloudAuthEnabled()) {
+        await cloudChangePassword({ currentPassword, newPassword });
+      } else {
+        await apiFetch("/api/auth/password", {
+          method: "POST",
+          body: JSON.stringify({ currentPassword, newPassword }),
+        });
+      }
       toast.success("Password changed. Other sessions were signed out.");
       setPasswordOpen(false);
       setCurrentPassword("");
@@ -60,13 +66,20 @@ export function AccountSecurity() {
     event.preventDefault();
     setBusy(true);
     try {
-      await apiFetch("/api/auth/account", {
-        method: "DELETE",
-        body: JSON.stringify({
+      if (isCloudAuthEnabled()) {
+        await cloudDeleteAccount({
           password: deletePassword,
           confirmation: deleteConfirmation,
-        }),
-      });
+        });
+      } else {
+        await apiFetch("/api/auth/account", {
+          method: "DELETE",
+          body: JSON.stringify({
+            password: deletePassword,
+            confirmation: deleteConfirmation,
+          }),
+        });
+      }
       toast.success("Account deleted.");
       window.dispatchEvent(new Event(SESSION_EVENT));
       navigate("/login", { replace: true });
@@ -88,7 +101,7 @@ export function AccountSecurity() {
         <CardContent className="space-y-3">
           <p className="text-xs leading-relaxed text-[var(--muted)]">
             Change your password at any time. Passwords are hashed with Argon2id
-            and the stored hash never leaves this device.
+            and your account works on every device you sign in to.
           </p>
           <Button variant="secondary" size="sm" onClick={() => setPasswordOpen(true)}>
             <KeyRound /> Change password
@@ -105,7 +118,7 @@ export function AccountSecurity() {
         <CardContent className="space-y-3">
           <p className="text-xs leading-relaxed text-[var(--muted)]">
             Deleting your account permanently removes your teams, players, matches,
-            deliveries and sign-in sessions from this device. Backups already written
+            deliveries and sign-in sessions from every device. Backups already written
             to the Backups folder are kept, so export anything you want to retain
             first.
           </p>

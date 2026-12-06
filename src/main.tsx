@@ -14,6 +14,8 @@ import { isTauriRuntime } from "@/lib/db/executor";
 import { runMigrations } from "@/lib/db/migrate";
 import { installLocalApi } from "@/lib/local-api/router";
 import { startPeriodicBackups } from "@/lib/native/backup";
+import { isCloudAuthEnabled } from "@/lib/cloud/config";
+import { syncNow } from "@/lib/cloud/sync";
 import { AppLayout } from "@/routes/app-layout";
 import { ConnectionErrorPage } from "@/routes/connection-error";
 import { DashboardPage } from "@/routes/dashboard";
@@ -99,6 +101,20 @@ function FatalScreen({ error }: { error: unknown }) {
   );
 }
 
+function installAutoSync() {
+  if (!isCloudAuthEnabled() || typeof window === "undefined") return;
+  const run = () => {
+    void syncNow().catch(() => {
+      // Offline is a normal state; the next online event retries.
+    });
+  };
+  window.addEventListener("online", run);
+  window.setInterval(() => {
+    if (document.visibilityState === "visible") run();
+  }, 60_000);
+  run();
+}
+
 async function boot() {
   const container = document.getElementById("root");
   if (!container) throw new Error("The application root is missing.");
@@ -117,6 +133,7 @@ async function boot() {
     </React.StrictMode>,
   );
   startPeriodicBackups();
+  installAutoSync();
 }
 
 void boot();

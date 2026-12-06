@@ -13,6 +13,7 @@ import {
 
 import { useSession } from "@/components/auth/session-provider";
 import { AccountSecurity } from "@/components/settings/account-security";
+import { CloudSyncPanel } from "@/components/settings/cloud-sync";
 import { DataManagement } from "@/components/settings/data-management";
 import { PageHeader } from "@/components/page-header";
 import { SignOutButton } from "@/components/settings/sign-out-button";
@@ -121,6 +122,7 @@ export function SettingsPage() {
           </CardContent>
         </Card>
 
+        <CloudSyncPanel />
         <DataManagement />
         <AccountSecurity />
 
